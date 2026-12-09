@@ -1,0 +1,8 @@
+{
+  "uuid": "photos-tile@scott8420.github.io",
+  "name": "Photos Tile",
+  "description": "A Photos tile in quick settings: type or paste a line, press Enter, and Photos comes up with it. Also sends the clipboard or the selected text.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/scott8420/photos",
+  "version": 1
+}

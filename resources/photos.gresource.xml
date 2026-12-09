@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Photos resource bundle. The symbolic logo (a round button with a camera),
+     the colour app icon, and the look's stylesheet, all compiled into the
+     binary. GTK's icon lookup is RIGID about the trailing .../scalable/apps/
+     path, so the icon prefix ends there and App passes only
+     /io/github/scott8420/Photos/icons to add_resource_path (GTK appends
+     scalable/apps/ itself). docs/cairn/resources-and-dialog-lifetime.md. -->
+<gresources>
+  <gresource prefix="/io/github/scott8420/Photos/icons/scalable/apps">
+    <file preprocess="xml-stripblanks" alias="photos-logo-symbolic.svg">icons/scalable/apps/photos-logo-symbolic.svg</file>
+    <file preprocess="xml-stripblanks" alias="io.github.scott8420.Photos.svg">../data/io.github.scott8420.Photos.svg</file>
+  </gresource>
+  <gresource prefix="/io/github/scott8420/Photos">
+    <file>look.css</file>
+  </gresource>
+</gresources>

@@ -1,0 +1,7 @@
+/build/
+/build-*/
+/backups/
+compile_commands.json
+*.o
+*.a
+.cache/

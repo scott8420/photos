@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Photos logo, symbolic: a round button with a camera on it (Scott, s001).
+       One colour (currentColor via fill), so GTK recolours it to the theme. -->
+  <!-- (Comments go inside <svg>: the pixbuf loader sniffs only the first bytes for it.) -->
+  <path fill="currentColor" fill-rule="evenodd"
+        d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0zM6.3 4.2 5.6 5.3H4.4A1.4 1.4 0 0 0 3 6.7v4A1.4 1.4 0 0 0 4.4 12h7.2a1.4 1.4 0 0 0 1.4-1.3v-4a1.4 1.4 0 0 0-1.4-1.4h-1.2l-.7-1.1zM8 6.4a2.3 2.3 0 1 1 0 4.6 2.3 2.3 0 0 1 0-4.6zm0 1.2a1.1 1.1 0 1 0 0 2.2 1.1 1.1 0 0 0 0-2.2z"/>
+</svg>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Photos app icon (colour): a round button with a camera (Scott, s001).
+       The Rouster palette: a magenta-to-violet orb with a white camera.
+       A first pass to argue with; the Curvz source goes in photos.curvz/. -->
+  <!-- (Comments go inside <svg>: the pixbuf loader sniffs only the first bytes for it.) -->
+  <defs>
+    <linearGradient id="orb" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0" stop-color="#ff6fb5"/>
+      <stop offset="0.55" stop-color="#c43fd6"/>
+      <stop offset="1" stop-color="#7a3cf0"/>
+    </linearGradient>
+    <radialGradient id="shine" cx="0.35" cy="0.25" r="0.6">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#3a1d6e"/>
+    </linearGradient>
+  </defs>
+  <circle cx="64" cy="66" r="58" fill="#2a1446" opacity="0.35"/>
+  <circle cx="64" cy="62" r="58" fill="url(#orb)"/>
+  <circle cx="64" cy="62" r="58" fill="url(#shine)"/>
+  <circle cx="64" cy="62" r="54" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="3"/>
+  <path fill="#ffffff" d="M51 37h26l5 9h9a8 8 0 0 1 8 8v28a8 8 0 0 1-8 8H37a8 8 0 0 1-8-8V54a8 8 0 0 1 8-8h9z"/>
+  <circle cx="64" cy="68" r="16" fill="url(#lens)"/>
+  <circle cx="64" cy="68" r="16" fill="none" stroke="#ffffff" stroke-width="4"/>
+  <circle cx="58" cy="62" r="4" fill="#ffffff" opacity="0.8"/>
+  <circle cx="88" cy="54" r="3" fill="#c43fd6"/>
+</svg>
