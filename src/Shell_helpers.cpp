@@ -1,10 +1,17 @@
+#include <cstdlib>
 #include "Shell.hpp"
 #include "Look.hpp"
-#include "model/TileText.hpp"
-#include "model/Recents.hpp"
 #include "Log.hpp"
 
 #include <gtkmm/label.h>
+#include <gtkmm/alertdialog.h>
+#include <gtkmm/droptarget.h>
+#include <gtkmm/gestureclick.h>
+#include <gtkmm/entry.h>
+#include <gtkmm/button.h>
+#include <gtkmm/image.h>
+#include <gtkmm/listboxrow.h>
+#include <gtkmm/box.h>
 #include <gtkmm/editable.h>
 #include <gtkmm/textview.h>
 #include <glibmm/main.h>
@@ -20,243 +27,89 @@
 #include <filesystem>
 
 // Shell_helpers.cpp -- HELPERS. Reusable orchestration called from zones,
-// bindings, and handlers: the recents seam (path resolution, persist, and the
-// two-surface repaint).
+// bindings, and handlers: the photos' repaint, the edits file, the scan.
 
 namespace photos {
 
-std::string Shell::recents_file() const {  // helper: XDG path (UI-side resolution)
-    // The UI resolves the XDG dir (Glib here) and hands the core a plain path --
-    // the core stays GTK-free (docs/two-layer-seam.md).
-    return (std::filesystem::path(Glib::get_user_data_dir()) / "photos" / "recent.json")
-        .string();
+std::string Shell::edits_file() const {  // helper: XDG path (UI-side resolution)
+    // PHOTOS_EDITS overrides it (the sandbox's screenshots use a scratch file).
+    if (const char* e = std::getenv("PHOTOS_EDITS"); e && *e) return e;
+    return (std::filesystem::path(Glib::get_user_data_dir()) / "photos" / "metadata.json").string();
 }
 
-void Shell::note_recent(const std::string& path) {  // helper: push + persist + repaint
-    if (path.empty()) return;
-    model::recents_add(m_recents, path);
-    model::save_recents(m_recents_file, m_recents);
-    rebuild_recents_menu();
-    rebuild_recents_page();
-}
-
-void Shell::rebuild_recents_menu() {  // helper: repaint the submenu
-    if (!m_recents_menu) return;
-    m_recents_menu->remove_all();
-
-    // Display names come from model::recents_labels -- the one naming rule the
-    // submenu and the welcome page share (s002), so they can't disagree.
-    const auto names = model::recents_labels(m_recents);
-    for (std::size_t i = 0; i < m_recents.size(); ++i) {
-        auto item = Gio::MenuItem::create(names[i], "");
-        item->set_action_and_target(
-            "recents.open", Glib::Variant<Glib::ustring>::create(m_recents[i]));
-        m_recents_menu->append_item(item);
-    }
-
-    auto clear_section = Gio::Menu::create();
-    clear_section->append("Clear recent", "recents.clear");
-    m_recents_menu->append_section("", clear_section);
-    if (m_recents_clear) m_recents_clear->set_enabled(!m_recents.empty());
-    m_welcome.set_recents(m_recents, names);   // s002: the welcome page lists the same documents
-}
-
-void Shell::rebuild_recents_page() {  // helper: repaint the live list page
-    // Clear existing rows.
-    while (auto* row = m_recents_list.get_row_at_index(0))
-        m_recents_list.remove(*row);
-
-    if (m_recents.empty()) {
-        auto* empty = Gtk::make_managed<Gtk::Label>("(nothing remembered yet)");
-        empty->set_xalign(0.0f);
-        empty->set_margin(12);
-        m_recents_list.append(*empty);
-        return;
-    }
-    for (const auto& p : m_recents) {
-        auto* lbl = Gtk::make_managed<Gtk::Label>(p);
-        lbl->set_xalign(0.0f);
-        lbl->set_margin(8);
-        lbl->set_selectable(true);
-        m_recents_list.append(*lbl);
+// s005: write the .xmp of every photo whose values changed since its sidecar
+// was last read or written. Another app's sidecar is left alone (the edit is
+// still in metadata.json); a photo with no file (fixtures) has none.
+void Shell::sync_sidecars() {  // helper
+    for (const auto& d : m_sidecars.sync(m_library)) {
+        if (d.result == model::xmp::SidecarSync::Result::Unchanged) continue;
+        if (auto lg = log::get(log::Area::Io))
+            lg->info("xmp: {} -- {}", d.id, model::xmp::result_name(d.result));
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// s002 -- the document-lifecycle stone's helpers.
-// ─────────────────────────────────────────────────────────────────────────────
-
-// Read it, show it, note it. A read that fails says why and changes nothing.
-void Shell::open_document(const std::string& path) {  // helper
-    std::string text, why;
-    if (!model::read_text_file(path, text, why)) {
-        if (auto lg = log::get(log::Area::Io)) lg->warn("open '{}': {}", path, why);
-        show_error("Could not open \u201C" + std::filesystem::path(path).filename().string() + "\u201D", why);
-        return;
-    }
-    m_doc = model::DocState{true, path, false};
-    auto buf = m_doc_view.get_buffer();
-    buf->begin_irreversible_action();   // loading is not an undo step
-    buf->set_text(text);
-    buf->end_irreversible_action();
-    buf->place_cursor(buf->begin());
-    buf->set_modified(false);
-    note_recent(path);
-    set_closed(false);
-    show_page("document");   // from the menu, any page: show what was opened
-    m_doc_view.grab_focus();
-    if (auto lg = log::get(log::Area::Io)) lg->info("opened '{}' ({} bytes)", path, text.size());
+// s018 -- the info drawer belongs to the window. In the viewer it is about the
+// photo shown; everywhere else about the selection in All photos (which the
+// Folders, Timeline and Map pages keep while you look around).
+std::vector<std::string> Shell::info_ids() const {  // helper
+    auto& ws = const_cast<widgets::Stack&>(m_window_stack);
+    if (ws.get_visible_child_name() == "viewer" && !m_viewer.current().empty())
+        return {m_viewer.current()};
+    return m_photo_sel;
 }
 
-bool Shell::save_to(const std::string& path) {  // helper
-    std::string why;
-    if (!model::write_text_file(path, m_doc_view.get_buffer()->get_text(true), why)) {
-        if (auto lg = log::get(log::Area::Io)) lg->warn("save '{}': {}", path, why);
-        show_error("Could not save \u201C" + std::filesystem::path(path).filename().string() + "\u201D", why);
-        return false;
-    }
-    m_doc.path = path;
-    m_doc_view.get_buffer()->set_modified(false);   // -> dirty false -> title
-    note_recent(path);
-    update_title();
-    if (auto lg = log::get(log::Area::Io)) lg->info("saved '{}'", path);
-    return true;
+void Shell::repaint_info() {  // helper
+    m_info.show(m_library, info_ids());
 }
 
-// The Save As dialog; `then` runs only if the save happened.
-void Shell::save_as_then(std::function<void()> then) {  // helper
-    auto dialog = Gtk::FileDialog::create();
-    dialog->set_title("Save the document as");
-    dialog->set_modal(true);
-    if (m_doc.path.empty()) dialog->set_initial_name("Untitled.txt");
-    else dialog->set_initial_file(Gio::File::create_for_path(m_doc.path));
-    dialog->save(*this, [this, dialog, then](const Glib::RefPtr<Gio::AsyncResult>& result) {
-        try {
-            auto file = dialog->save_finish(result);
-            if (file && !file->get_path().empty() && save_to(file->get_path())) then();
-        } catch (const Glib::Error& e) {
-            if (auto lg = log::get(log::Area::Io)) lg->info("save as: dialog dismissed ({})", e.what());
-        }
-    });
+void Shell::apply_info_open() {  // helper: drawer + header button + edge tab
+    if (m_info_open) m_info_reveal.set_visible(true);
+    m_info_reveal.set_reveal_child(m_info_open);
+    m_info_tab.set_visible(!m_info_open);   // the drawer's own x closes it
 }
 
-// Unsaved changes? Ask: Cancel / Don't Save / Save. `then` runs once it is
-// safe -- saved, or the user chose to lose them. Cancel (or Esc) does nothing.
-void Shell::confirm_discard(std::function<void()> then) {  // helper
-    if (!(m_doc.open && m_doc.dirty)) { then(); return; }
-    auto dialog = Gtk::AlertDialog::create("Save changes to \u201C" + model::doc_display_name(m_doc) + "\u201D?");
-    dialog->set_detail("Your changes will be lost if you don't save them.");
-    dialog->set_buttons({"Cancel", "Don't Save", "Save"});
-    dialog->set_cancel_button(0);
-    dialog->set_default_button(2);
-    dialog->set_modal(true);
-    dialog->choose(*this, [this, dialog, then](const Glib::RefPtr<Gio::AsyncResult>& result) {
-        int answer = 0;
-        try { answer = dialog->choose_finish(result); } catch (const Glib::Error&) { answer = 0; }
-        if (answer == 1) { m_doc.dirty = false; then(); return; }
-        if (answer != 2) return;
-        if (!m_doc.path.empty()) { if (save_to(m_doc.path)) then(); return; }
-        save_as_then(then);   // never saved: Save As first; carry on only if it saved
-    });
-}
-
-void Shell::show_error(const std::string& heading, const std::string& detail) {  // helper
-    auto dialog = Gtk::AlertDialog::create(heading);
-    dialog->set_detail(detail);
-    dialog->set_modal(true);
-    dialog->show(*this);
-}
-
-// No document: the welcome page takes the Document page and the commands that
-// need a document (model::doc_actions) grey out -- in the menu and on their keys.
-void Shell::set_closed(bool closed) {  // helper
-    m_doc_stack.set_visible_child(closed ? "welcome" : "editor");
-    for (const auto& name : model::doc_actions())
-        if (auto a = std::dynamic_pointer_cast<Gio::SimpleAction>(lookup_action(name)))
-            a->set_enabled(!closed);
-    if (closed) m_welcome.focus_first();
-    update_title();
-}
-
-void Shell::update_title() {  // helper
-    set_title(model::window_title("Photos", m_doc));
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// s046 -- the undo stone's helpers.
-// ─────────────────────────────────────────────────────────────────────────────
-
-// One repaint per idle, AFTER the writes that caused it. A verb can write
-// several records (a move writes two); repainting per write would rebuild the
-// list mid-verb, and a row rebuilt under a live click or a focused row is torn
-// down (jot s045: "open UI after the rebuild you caused").
-void Shell::queue_stones_repaint() {  // helper
-    if (m_repaint_queued) return;
-    m_repaint_queued = true;
+// One repaint per idle, after the verb's writes (a verb on 12 photos writes 12
+// times). The grid is rebuilt only when a date moved a photo; otherwise only
+// the drawer and the subtitle repaint, and the grid keeps its scroll.
+void Shell::queue_photos_repaint() {  // helper
+    if (m_photos_repaint_queued) return;
+    m_photos_repaint_queued = true;
     Glib::signal_idle().connect_once([this]() {
-        m_repaint_queued = false;
-        repaint_stones();
+        m_photos_repaint_queued = false;
+        repaint_photos();
     });
 }
 
-// The list and the detail fields, from the model. Setting a field here is not a
-// user choice: m_painting keeps the field's own signal from writing it back.
-void Shell::repaint_stones() {  // helper
-    m_painting = true;
-    while (auto* c = m_stone_list.get_first_child()) m_stone_list.remove(*c);
-    Gtk::ListBoxRow* chosen = nullptr;
-    for (const auto& id : m_stones.ids()) {
-        const auto v = m_stones.get(id);
-        auto row = Gtk::make_managed<Gtk::ListBoxRow>();
-        row->set_name(id);   // the row carries its stone's id
-        auto label = Gtk::make_managed<Gtk::Label>(
-            v->name + "   ·   size " + std::to_string(v->size));
-        label->set_xalign(0.0f);
-        label->set_margin(6);
-        row->set_child(*label);
-        m_stone_list.append(*row);
-        if (id == m_sel) chosen = row;
+void Shell::repaint_photos() {  // helper
+    if (m_library.take_reordered()) {
+        m_library_page.show(m_library, m_folder);
+        m_folders_page.show(m_library);
+        m_timeline_page.show(m_library);   // s014
+        m_map_page.show(m_library);        // s015
+        m_dupes_page.refresh(m_library);  // s019
+    } else if (m_library_page.filter().active()) {
+        // s009: an edit can move a photo in or out of the filter.
+        m_library_page.show(m_library, m_folder);
     }
-    if (chosen) m_stone_list.select_row(*chosen);
-    else        m_stone_list.unselect_all();
-
-    const auto v = m_sel.empty() ? std::nullopt : m_stones.get(m_sel);
-    m_stone_name.set_sensitive(v.has_value());
-    m_stone_size.set_sensitive(v.has_value());
-    // Never overwrite a field the user is typing in.
-    if (!m_stone_name.has_focus() || !v) m_stone_name.set_text(v ? v->name : std::string{});
-    if (!m_journal.in_gesture()) m_stone_size.set_value(v ? v->size : 1);
-    m_painting = false;
-
-    if (m_keys_to_list) {
-        m_keys_to_list = false;
-        if (chosen) chosen->grab_focus();
-        else        m_stone_list.grab_focus();
+    m_library_page.update_ratings(m_library);   // s009: the tiles' badges
+    if (m_viewer.is_open()) m_viewer.refresh();  // s009: its caption (stars)
+    if (m_compare.is_open()) m_compare.refresh();   // s017
+    // Select what the model says (after an undo: what the step hands back).
+    // select() fires on_selected once, which repaints the drawer.
+    if (m_library_page.selected() != m_photo_sel) {
+        m_library_page.select(m_photo_sel);
+    } else {
+        m_library_page.say_selected(m_library, m_photo_sel);
+        repaint_info();
     }
 }
 
-// Select a stone (and, with `keys`, give its row the keyboard) once the
-// repaint the last write queued has run.
-void Shell::select_stone(const std::string& id, bool keys) {  // helper
-    m_sel = id;
-    m_keys_to_list = m_keys_to_list || keys;
-    queue_stones_repaint();
-}
-
-// Undo / Redo say what they would do, and grey when there is nothing: the
-// actions (so buttons and menu items follow), the button tooltips, and the
-// menu's labels -- "Undo Delete “Jade”" names the step before you take it.
-void Shell::update_undo_ui() {  // helper
-    if (m_act_undo) m_act_undo->set_enabled(m_journal.can_undo());
-    if (m_act_redo) m_act_redo->set_enabled(m_journal.can_redo());
-    const std::string u = m_journal.undo_label(), r = m_journal.redo_label();
-    m_undo_button.set_tooltip_text(u.empty() ? "Nothing to undo" : "Undo " + u + "  (Ctrl+Z)");
-    m_redo_button.set_tooltip_text(r.empty() ? "Nothing to redo" : "Redo " + r + "  (Ctrl+Shift+Z)");
-    if (m_edit_menu) {
-        m_edit_menu->remove_all();
-        m_edit_menu->append(u.empty() ? "Undo" : "Undo " + u, "win.undo");
-        m_edit_menu->append(r.empty() ? "Redo" : "Redo " + r, "win.redo");
-    }
+// s009: the rating keys -- 0-5 (top row or keypad) and X.
+bool Shell::rating_key(guint k, int& rating) const {  // helper
+    if (k >= GDK_KEY_0 && k <= GDK_KEY_5)       { rating = int(k - GDK_KEY_0); return true; }
+    if (k >= GDK_KEY_KP_0 && k <= GDK_KEY_KP_5) { rating = int(k - GDK_KEY_KP_0); return true; }
+    if (k == GDK_KEY_x || k == GDK_KEY_X)       { rating = model::meta::kRejected; return true; }
+    return false;
 }
 
 // Is the keyboard in something that types? Then Ctrl+Z is that box's own,
@@ -265,54 +118,6 @@ bool Shell::focus_is_text() const {  // helper
     for (const Gtk::Widget* w = get_focus(); w; w = w->get_parent())
         if (dynamic_cast<const Gtk::TextView*>(w) || dynamic_cast<const Gtk::Editable*>(w)) return true;
     return false;
-}
-
-// Paint the drawers from m_drawers -- the one place a revealer is told to
-// move. A report drawer reads its data as it opens; on close the keyboard goes
-// back to the content (a closed drawer must not keep it).
-void Shell::apply_drawers() {  // helper: revealers + scrim from m_drawers
-    using Side = model::Drawers::Side;
-    if (m_drawers.is_open(Side::Right)) refresh_right_drawer();
-    m_left_drawer.set_reveal_child(m_drawers.is_open(Side::Left));
-    m_right_drawer.set_reveal_child(m_drawers.is_open(Side::Right));
-    m_scrim.set_visible(m_drawers.scrim());
-    if (!m_drawers.scrim()) m_stack.grab_focus();
-    if (auto lg = log::get(log::Area::Shell))
-        lg->info("drawers: {}", m_drawers.is_open(Side::Left)  ? "left open"
-                              : m_drawers.is_open(Side::Right) ? "right open" : "closed");
-}
-
-void Shell::refresh_right_drawer() {  // helper: the report drawer refreshes on open
-    const auto n = m_stones.ids().size();
-    m_right_report.set_markup(
-        "Read each time it opens, not kept live.\n\n"
-        "Stones on the Undo page: <b>" + std::to_string(n) + "</b>\n"
-        "Recent folders: <b>" + std::to_string(m_recents.size()) + "</b>\n\n"
-        "In a game this is the scorecard and the stats.");
-}
-
-// The quick-settings-tile stone: the one place arriving text is judged. Cleaned
-// and capped by model::tile (the C++ twin of the tile's lib.js), listed newest
-// first, the page shown, the window raised. `where` is model::tile::Where.
-void Shell::take_text(const std::string& raw, int where) {  // helper: clean, cap, list, show
-    const auto req = model::tile::request(raw, static_cast<model::tile::Where>(where));
-    show_page("tile");
-    if (!req.error.empty()) {
-        m_tile_said.set_text(req.error);
-        if (auto lg = log::get(log::Area::Shell)) lg->info("tile: refused -- {}", req.error);
-    } else if (!req.text.empty()) {
-        auto row = Gtk::make_managed<Gtk::Label>(req.text);
-        row->set_xalign(0.0f);
-        row->set_wrap(true);
-        row->set_selectable(true);
-        row->set_margin(6);
-        m_tile_list.prepend(*row);
-        m_tile_said.set_text("Arrived: " + std::to_string(model::tile::codepoints(req.text)) +
-                             " character(s).");
-        if (auto lg = log::get(log::Area::Shell))
-            lg->info("tile: took {} char(s)", model::tile::codepoints(req.text));
-    }
-    present();
 }
 
 // s001: one way to change page, so the look's sidebar row and the window tint
@@ -330,6 +135,296 @@ void Shell::show_page(const std::string& id) {  // helper
         }
     }
     m_stack.set_visible_child(id);
+}
+
+}  // namespace photos
+
+// ── s003 -- the folder scan ──────────────────────────────────────────────────
+
+namespace photos {
+
+std::string Shell::root_file() const {  // helper: XDG path (UI-side resolution)
+    return (std::filesystem::path(Glib::get_user_config_dir()) / "photos" / "library-folders")
+        .string();
+}
+
+std::vector<std::string> Shell::first_roots() const {  // helper
+    // The kept list (s007); else s003's one chosen folder; else XDG Pictures;
+    // else home. A kept list is used as is, even empty, even with a folder
+    // that is missing today (an unplugged drive comes back).
+    if (auto kept = model::load_roots(m_root_file)) return *kept;
+    const auto s003 = (std::filesystem::path(m_root_file).parent_path() / "library-folder").string();
+    if (auto old = model::load_root(s003); !old.empty()) return {old};
+    std::error_code ec;
+    auto pics = Glib::get_user_special_dir(Glib::UserDirectory::PICTURES);
+    if (!pics.empty() && std::filesystem::is_directory(pics, ec)) return {pics};
+    return {Glib::get_home_dir()};
+}
+
+void Shell::start_scan() {  // helper: walk m_roots on a worker
+    const unsigned gen = ++m_scan_gen;
+    m_scan = {};   // a scan still running is told to stop, and joined
+    const std::string home = Glib::get_home_dir();
+    const auto roots = m_roots;
+    const auto hidden = m_hidden;
+    if (auto lg = log::get(log::Area::Io)) lg->info("scan: {} folder(s) (#{})", roots.size(), gen);
+    if (!roots.empty())
+        m_library_page.say("Looking for photos in " + model::FoldersSource(roots, {}, home).describe() + "…");
+    m_scan = std::jthread([this, roots, hidden, home, gen](std::stop_token st) {
+        model::FoldersSource src(roots, {.stop = st}, home);
+        auto found = src.photos();
+        model::drop_hidden(found, hidden);   // s008
+        if (st.stop_requested()) return;
+        {
+            std::lock_guard lk(m_scan_mu);
+            m_scan_photos = std::move(found);
+            m_scan_what = src.describe();
+            m_scan_got = gen;
+        }
+        m_scan_done.emit();
+    });
+}
+
+void Shell::show_roots() {  // helper: the Folders page's chips, from m_roots + the library
+    std::vector<FoldersPage::RootChip> chips;
+    const std::string home = Glib::get_home_dir();
+    std::error_code ec;
+    for (const auto& r : m_roots)
+        chips.push_back({r, model::tilde(r, home), model::count_within(m_library.photos(), r),
+                         !std::filesystem::is_directory(r, ec)});
+    std::vector<FoldersPage::RootChip> hidden;   // s008
+    for (const auto& h : m_hidden) hidden.push_back({h, model::tilde(h, home), 0, false});
+    m_folders_page.show_roots(chips, hidden);
+}
+
+void Shell::save_folders() {  // helper: roots + hidden, one file
+    if (!model::save_roots(m_root_file, m_roots, m_hidden))
+        if (auto lg = log::get(log::Area::Io)) lg->warn("scan: could not keep the folders in '{}'", m_root_file);
+}
+
+}  // namespace photos
+
+namespace photos {
+
+// ── s012: albums ────────────────────────────────────────────────────────────
+std::string Shell::albums_file() const {  // helper: XDG path; PHOTOS_ALBUMS overrides (sandbox)
+    if (const char* e = std::getenv("PHOTOS_ALBUMS"); e && *e) return e;
+    return (std::filesystem::path(Glib::get_user_data_dir()) / "photos" / "albums.json").string();
+}
+
+std::vector<std::string> Shell::paths_of(const std::vector<std::string>& ids) const {  // helper
+    std::vector<std::string> out;
+    for (const auto& id : ids)
+        if (const auto* p = m_library.find(id); p && !p->path.empty()) out.push_back(p->path);
+    return out;
+}
+
+void Shell::show_album_scope() {  // helper
+    const auto* a = m_album.empty() ? nullptr : m_albums.find(m_album);
+    if (!a) m_album.clear();
+    m_library_page.set_album(a ? a->name : std::string{}, a ? a->paths : std::vector<std::string>{});
+    m_library_page.set_photo_menu(build_photo_menu());   // "Remove from this album" comes and goes
+    if (m_viewer.is_open()) m_viewer.library_changed(m_library_page.shown());
+}
+
+// The ALBUMS rows: a section, one row per album (name + count), "New album".
+// Rebuilt whole on every album change; the selected row is put back.
+void Shell::rebuild_album_nav() {  // helper
+    if (m_base_nav == 0) return;   // the plain shell (PHOTOS_LOOK=0) has no nav
+    m_nav_rebuilding = true;
+    while (auto* r = m_nav.get_row_at_index(int(m_base_nav))) m_nav.remove(*r);
+    m_nav_entries.resize(m_base_nav);
+    m_nav_entries.push_back({true, "", "", "ALBUMS", ""});
+    for (const auto& [id, a] : m_albums.list())
+        m_nav_entries.push_back({false, "album:" + id, "user-bookmarks-symbolic", a.name, "sky"});
+    m_nav_entries.push_back({false, "album-new", "list-add-symbolic", "New album", "sky"});
+
+    for (std::size_t i = m_base_nav; i < m_nav_entries.size(); ++i) {
+        const auto& e = m_nav_entries[i];
+        auto row = Gtk::make_managed<Gtk::ListBoxRow>();
+        if (e.section) {
+            auto l = Gtk::make_managed<Gtk::Label>(e.title);
+            l->set_xalign(0.0f);
+            l->add_css_class("sidebar-section");
+            row->set_child(*l);
+            row->set_selectable(false);
+            row->set_activatable(false);
+            row->add_css_class("section-row");
+            m_nav.append(*row);
+            continue;
+        }
+        auto box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 10);
+        auto icon = Gtk::make_managed<Gtk::Image>();
+        icon->set_from_icon_name(e.icon);
+        auto l = Gtk::make_managed<Gtk::Label>(e.title);
+        l->set_xalign(0.0f);
+        l->set_hexpand(true);
+        l->set_ellipsize(Pango::EllipsizeMode::END);
+        box->append(*icon);
+        box->append(*l);
+        row->set_child(*box);
+        row->set_name("nav." + e.id);
+        if (e.id == "album-new") {
+            row->add_css_class("nav-new");
+            row->set_selectable(false);   // it asks, it does not stay picked
+        } else {
+            const std::string id = e.id.substr(6);
+            const auto* a = m_albums.find(id);
+            auto n = Gtk::make_managed<Gtk::Label>(std::to_string(a ? a->paths.size() : 0));
+            n->add_css_class("nav-count");
+            box->append(*n);
+            // Drop photos on it.
+            auto drop = Gtk::DropTarget::create(Glib::Value<Glib::ustring>::value_type(), Gdk::DragAction::COPY);
+            drop->signal_drop().connect([this, id](const Glib::ValueBase& v, double, double) {
+                if (!G_VALUE_HOLDS_STRING(v.gobj())) return false;
+                const std::string text = g_value_get_string(v.gobj()) ? g_value_get_string(v.gobj()) : "";
+                const std::string prefix = LibraryPage::kDragPrefix;
+                if (text.rfind(prefix, 0) != 0) return false;
+                std::vector<std::string> ids;
+                std::size_t at = prefix.size();
+                while (at < text.size()) {   // the ids, one per line after the prefix
+                    const auto nl = text.find('\n', at);
+                    const auto one = text.substr(at, nl == std::string::npos ? std::string::npos : nl - at);
+                    if (!one.empty()) ids.push_back(one);
+                    if (nl == std::string::npos) break;
+                    at = nl + 1;
+                }
+                on_add_to_album(id, ids);
+                return true;
+            }, false);
+            drop->signal_enter().connect([row](double, double) { row->add_css_class("drop-here"); return Gdk::DragAction::COPY; }, false);
+            drop->signal_leave().connect([row] { row->remove_css_class("drop-here"); });
+            row->add_controller(drop);
+            // Right-click: Rename / Delete album.
+            auto right = Gtk::GestureClick::create();
+            right->set_button(GDK_BUTTON_SECONDARY);
+            right->signal_pressed().connect([this, id, row](int, double x, double y) {
+                auto menu = Gio::Menu::create();
+                auto rn = Gio::MenuItem::create("Rename\u2026", "");
+                rn->set_action_and_target("win.album-rename", Glib::Variant<Glib::ustring>::create(id));
+                menu->append_item(rn);
+                auto del = Gio::MenuItem::create("Delete album (the photos stay)", "");
+                del->set_action_and_target("win.album-delete", Glib::Variant<Glib::ustring>::create(id));
+                menu->append_item(del);
+                m_album_menu.set_menu_model(menu);
+                double px = 0, py = 0;
+                row->translate_coordinates(m_nav, x, y, px, py);
+                m_album_menu.set_pointing_to(Gdk::Rectangle(int(px), int(py), 1, 1));
+                m_album_menu.popup();
+            });
+            row->add_controller(right);
+        }
+        m_nav.append(*row);
+    }
+    // Put the selection back: the album shown, else what the stack shows.
+    const std::string want = !m_album.empty() ? "album:" + m_album : std::string(m_stack.get_visible_child_name());
+    for (std::size_t i = 0; i < m_nav_entries.size(); ++i)
+        if (!m_nav_entries[i].section && m_nav_entries[i].id == want)
+            if (auto* r = m_nav.get_row_at_index(int(i))) m_nav.select_row(*r);
+    m_nav_rebuilding = false;
+}
+
+// A small modal: a title, an entry, Cancel / `ok`. Enter = ok. Empty = ok greyed.
+void Shell::ask_name(const std::string& title, const std::string& initial, const std::string& ok,
+                     std::function<void(const std::string&)> done,
+                     std::function<std::string(const std::string&)> preview,
+                     const std::string& hint) {  // helper
+    auto win = std::make_unique<Gtk::Window>();
+    win->set_title(title);
+    win->set_transient_for(*this);
+    win->set_modal(true);
+    win->set_resizable(false);
+    win->set_default_size(360, -1);
+    win->add_css_class("name-dialog");
+    auto box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 12);
+    box->set_margin(18);
+    auto head = Gtk::make_managed<Gtk::Label>(title);
+    head->add_css_class("title-2");
+    head->set_xalign(0.0f);
+    auto entry = Gtk::make_managed<Gtk::Entry>();
+    entry->set_text(initial);
+    entry->set_activates_default(true);
+    auto buttons = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 8);
+    buttons->set_halign(Gtk::Align::END);
+    auto cancel = Gtk::make_managed<Gtk::Button>("Cancel");
+    auto go = Gtk::make_managed<Gtk::Button>(ok);
+    go->add_css_class("suggested-action");
+    buttons->append(*cancel);
+    buttons->append(*go);
+    box->append(*head);
+    box->append(*entry);
+    if (!hint.empty()) {   // s013: what the pattern can say
+        auto h = Gtk::make_managed<Gtk::Label>(hint);
+        h->set_xalign(0.0f);
+        h->set_wrap(true);
+        h->add_css_class("dim-label");
+        box->append(*h);
+    }
+    if (preview) {         // s013: what it will make
+        auto pv = Gtk::make_managed<Gtk::Label>(preview(initial));
+        pv->set_xalign(0.0f);
+        pv->add_css_class("name-preview");
+        pv->set_ellipsize(Pango::EllipsizeMode::MIDDLE);
+        box->append(*pv);
+        entry->signal_changed().connect([pv, entry, preview] { pv->set_text(preview(entry->get_text())); });
+    }
+    box->append(*buttons);
+    win->set_child(*box);
+    win->set_default_widget(*go);
+    auto* w = win.get();
+    auto finish = [this, w, entry, done](bool yes) {
+        const std::string text = entry->get_text();
+        w->hide();
+        if (yes && !text.empty() && done) done(text);
+        Glib::signal_idle().connect_once([this, w] { if (m_name_dialog.get() == w) m_name_dialog.reset(); });
+    };
+    cancel->signal_clicked().connect([finish] { finish(false); });
+    go->signal_clicked().connect([finish] { finish(true); });
+    entry->signal_changed().connect([go, entry] { go->set_sensitive(!entry->get_text().empty()); });
+    win->signal_close_request().connect([finish] { finish(false); return true; }, false);
+    m_name_dialog = std::move(win);
+    m_name_dialog->present();
+    entry->grab_focus();
+    entry->select_region(0, -1);
+}
+
+void Shell::show_error(const std::string& heading, const std::string& detail) {  // helper
+    auto dlg = Gtk::AlertDialog::create(heading);
+    dlg->set_detail(detail);
+    dlg->set_modal(true);
+    dlg->show(*this);
+    if (auto lg = log::get(log::Area::Shell)) lg->warn("{} -- {}", heading, detail);
+}
+
+void Shell::update_undo_ui() {  // helper: Undo / Redo say what they would do, grey when nothing
+    // s012: the newest of the one undo order decides the label.
+    auto trash_label = [](const std::vector<TrashStep>& v) {
+        if (v.empty()) return std::string("Move to Trash");
+        const auto n = v.back().photos.size();
+        return n == 1 ? std::string("Move to Trash") : "Move " + std::to_string(n) + " photos to Trash";
+    };
+    auto label = [&](const std::vector<Kind>& order, bool undo) -> std::string {
+        if (order.empty()) return {};
+        switch (order.back()) {
+        case Kind::Trash:  return trash_label(undo ? m_trash_undo : m_trash_redo);
+        case Kind::Files: {
+            const auto& v = undo ? m_file_undo : m_file_redo;
+            return v.empty() ? std::string{} : v.back().label;
+        }
+        case Kind::Albums: return undo ? m_album_journal.undo_label() : m_album_journal.redo_label();
+        case Kind::Photos: return undo ? m_photo_journal.undo_label() : m_photo_journal.redo_label();
+        }
+        return {};
+    };
+    if (m_act_undo) m_act_undo->set_enabled(!m_done.empty());
+    if (m_act_redo) m_act_redo->set_enabled(!m_undone.empty());
+    const std::string u = label(m_done, true);
+    const std::string r = label(m_undone, false);
+    if (m_edit_menu) {
+        m_edit_menu->remove_all();
+        m_edit_menu->append(u.empty() ? "Undo" : "Undo " + u, "win.undo");
+        m_edit_menu->append(r.empty() ? "Redo" : "Redo " + r, "win.redo");
+    }
 }
 
 }  // namespace photos

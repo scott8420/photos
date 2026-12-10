@@ -1,7 +1,10 @@
 #include "Shell.hpp"
-#include "AboutWindow.hpp"      // complete type for ~unique_ptr<AboutWindow> in ~Shell()
+#include "AboutWindow.hpp"
+#include "ColourWindow.hpp"      // complete type for ~unique_ptr<AboutWindow> in ~Shell()
 #include "ShortcutsDialog.hpp"  // ditto -- same singleton shape, same dtor requirement
 #include "Log.hpp"
+
+#include <cstdlib>
 
 // Shell.cpp -- GLUE. The ctor and the ordered build_ui() pass live here; every
 // other method body lives in a category file (see the index in Shell.hpp).
@@ -11,6 +14,11 @@ namespace photos {
 Shell::Shell()
     : m_logo_button("shell.logo_button"),
       m_menu_button("shell.menu_button"),
+      m_window_stack("shell.window_stack"),
+      m_frame("shell.frame", Gtk::Orientation::HORIZONTAL, 0),
+      m_edge("shell.edge"),
+      m_info_reveal("shell.info_reveal"),
+      m_info("shell.info"),
       m_body("shell.body", Gtk::Orientation::HORIZONTAL),
       m_sidebar("shell.sidebar"),
       m_stack("shell.stack"),
@@ -18,66 +26,54 @@ Shell::Shell()
       m_nav("shell.nav"),
       m_library_page("shell.library"),
       m_folders_page("shell.folders"),
-      m_recents_page("shell.recents_page", Gtk::Orientation::VERTICAL),
-      m_recents_scroll("shell.recents_scroll"),
-      m_recents_list("shell.recents_list"),
-      m_doc_stack("shell.doc.stack"),
-      m_welcome("shell.welcome", WelcomePage::Texts{}),
-      m_doc_scroll("shell.doc.scroll"),
-      m_doc_view("shell.doc.view"),
-      m_undo_page("shell.undo.page", Gtk::Orientation::VERTICAL, 8),
-      m_stone_list("shell.undo.list"),
-      m_stone_name("shell.undo.name"),
-      m_stone_size("shell.undo.size", Gtk::Orientation::HORIZONTAL),
-      m_undo_button("shell.undo.undo"),
-      m_redo_button("shell.undo.redo"),
-      m_undo_said("shell.undo.said"),
-      m_overlay("shell.drawers.overlay"),
-      m_scrim("shell.drawers.scrim", Gtk::Orientation::VERTICAL),
-      m_left_tab("shell.drawers.left_tab"),
-      m_right_tab("shell.drawers.right_tab"),
-      m_left_drawer("shell.drawers.left"),
-      m_right_drawer("shell.drawers.right"),
-      m_left_panel("shell.drawers.left_panel", Gtk::Orientation::VERTICAL, 8),
-      m_right_panel("shell.drawers.right_panel", Gtk::Orientation::VERTICAL, 8),
-      m_right_report("shell.drawers.right_report"),
-      m_tile_page("shell.tile.page", Gtk::Orientation::VERTICAL, 8),
-      m_tile_said("shell.tile.said"),
-      m_tile_list("shell.tile.list") {
+      m_timeline_page("shell.timeline"),
+      m_map_page("shell.map"),
+      m_viewer("shell.viewer") {
     set_name("shell.window");
 }
 
-Shell::~Shell() = default;
+Shell::~Shell() { m_album_menu.unparent(); }   // s012: parented to the nav
 
 // The ordered pass Scott's Controller/MainWindow shape names: construct the
 // shell, build the pages, bind actions + accelerators, load persisted state,
 // paint. Each step is one call into a category file.
 void Shell::build_ui() {
-    // The recents file first: bind_actions loads the list from it. (s002 fix:
-    // this line used to come AFTER bind_actions, so the load read "" and the
-    // saved list never came back at startup -- found when the welcome page
-    // showed no recents under Xvfb.) The UI resolves the XDG path -- the seam
-    // -- and hands the core a plain string.
-    m_recents_file = recents_file();
+    // s003: the photos, through the seam. The real source is a folder scan,
+    // started on a worker once the pages exist (below); until it lands the
+    // library is empty and All photos says what it is looking at.
+    // PHOTOS_FIXTURES=1 keeps s001's made-up photos instead.
+    m_thumb_cache = std::make_unique<ThumbCache>();
+    m_root_file = root_file();
+    if (const char* f = std::getenv("PHOTOS_FIXTURES"); f && std::string(f) == "1") {
+        m_fixtures = true;
+        m_library.load(model::FixtureSource{});
+    }
+    m_scan_done.connect(sigc::mem_fun(*this, &Shell::on_scan_done));
+    // s002: the metadata edits kept from earlier runs (not a step: loading).
+    m_edits_file = edits_file();
+    {
+        m_sidecars.reset(m_library);   // s005: before the kept edits, so they get written
+        const int n = model::meta::load_edits(m_library, m_edits_file);
+        if (auto lg = log::get(log::Area::Shell))
+            lg->info("metadata: {} edited photo(s) from '{}'", n, m_edits_file);
+    }
 
-    // s001: the photos, through the seam. Fixtures today; the real source
-    // implements model::PhotoSource and replaces this one line.
-    m_library.load(model::FixtureSource{});
+    // s012: the albums (not a step: loading).
+    m_albums_file = albums_file();
+    m_albums.load(m_albums_file);
 
     build_shell();     // zone
     build_pages();     // zone
-    bind_actions();    // bindings: also loads m_recents once the group exists
+    bind_actions();    // bindings
 
-    // Paint every surface of the loaded list (submenu, page, welcome page).
-    rebuild_recents_menu();
-    rebuild_recents_page();
+    if (!m_fixtures) {   // s003; s007: a list of folders
+        m_roots = first_roots();
+        m_hidden = model::load_hidden(m_root_file);   // s008
+        start_scan();
+    }
+    show_roots();
 
-    // s002: Photos starts with no document -- the welcome page, the document
-    // commands greyed, the plain title. (A seeded app that opens its last
-    // document instead calls open_document here.)
-    set_closed(true);
-
-    // s001: Photos opens on its photos, not on the seed's Document page.
+    // s001: Photos opens on its photos.
     show_page("library");
 
     if (auto lg = log::get(log::Area::Shell))

@@ -56,14 +56,9 @@ std::vector<NavEntry> photos_nav() {
         {true,  "",         "",                              "LIBRARY",      ""},
         {false, "library",  "image-x-generic-symbolic",      "All photos",   "magenta"},
         {false, "folders",  "folder-pictures-symbolic",      "Folders",      "amber"},
-        // The seed's pattern pages, kept while Photos grows its own. Each
-        // goes when the real page that replaces it lands (HANDOFF).
-        {true,  "",         "",                              "FROM CAIRN",   ""},
-        {false, "document", "text-x-generic-symbolic",       "Document",     "slate"},
-        {false, "recents",  "document-open-recent-symbolic", "Recent menu",  "indigo"},
-        {false, "registry", "view-list-symbolic",            "Registry",     "slate"},
-        {false, "undo",     "edit-undo-symbolic",            "Undo",         "violet"},
-        {false, "tile",     "mail-send-symbolic",            "Tile",         "teal"},
+        {false, "timeline", "x-office-calendar-symbolic",    "Timeline",     "sky"},   // s014
+        {false, "map",      "mark-location-symbolic",        "Map",          "green"}, // s015
+        {false, "dupes",    "edit-copy-symbolic",            "Duplicates",   "rose"},  // s019
     };
 }
 

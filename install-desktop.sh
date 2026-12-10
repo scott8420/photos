@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────────────────
-# install-desktop.sh -- make Photos findable by GNOME. The quick-settings-tile
-# stone's first half (jot's / Fowler's shape). Run by install.sh; alone, it
-# points at the build tree's binary.
+# install-desktop.sh -- make Photos findable by GNOME (jot's / Fowler's
+# shape). Run by install.sh; alone, it points at the build tree's binary.
 #
-#   the .desktop entry  -- Photos in the app grid, and "Send clipboard" on its
-#                          right-click menu (dock / app grid).
-#   the D-Bus service   -- so the tile (and "Send clipboard") can START Photos
-#                          when it isn't running, then deliver the text.
+#   the .desktop entry  -- Photos in the app grid.
+#   the D-Bus service   -- the entry is DBusActivatable, so GNOME starts
+#                          Photos through D-Bus.
 #                          DBusActivatable without it is worse than neither:
 #                          GNOME stops falling back to Exec.
 #   the icon            -- the logo is compiled into the binary; the shell can't
@@ -44,8 +42,8 @@ fi
 mkdir -p "$APPS" "$ICONS" "$SYMBOLIC" "$SERVICES"
 sed "s|@EXEC@|$APP_EXEC|g" "data/$APP_ID.desktop.in" > "$APPS/$APP_ID.desktop"
 sed "s|@EXEC@|$APP_EXEC|g" "data/$APP_ID.service.in" > "$SERVICES/$APP_ID.service"
-# A colour app icon goes in data/$APP_ID.svg when the app has one; until then
-# the symbolic logo stands in for both.
+# The colour app icon (the glassy one, s004) is data/$APP_ID.svg; the fallback
+# to the symbolic logo only matters if that file goes missing.
 if [ -f "data/$APP_ID.svg" ]; then cp "data/$APP_ID.svg" "$ICONS/$APP_ID.svg"
 else                              cp "$LOGO" "$ICONS/$APP_ID.svg"; fi
 cp "$LOGO" "$SYMBOLIC/$APP_ID-symbolic.svg"

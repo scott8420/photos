@@ -107,15 +107,15 @@ const std::vector<ShortcutSpec>& shortcut_registry() {
     // Deliberately small -- a seed proves the SHAPE, not a product's key set. It
     // carries one doc-only row so that half of the paradigm is exercised too.
     static const std::vector<ShortcutSpec> kReg = {
+        // ── Compare (s017) ───────────────────────────────────────────────────
+        {"Compare", "", {}, "1 \u2013 5  /  X", "Rate  /  reject the framed photo"},
+        {"Compare", "", {}, "Tab  /  \u2192 \u2190", "Frame the next  /  previous photo"},
+        {"Compare", "", {}, "K", "Keep the framed one, reject the others"},
+        {"Compare", "", {}, "Scroll  /  drag  /  Z", "Zoom  /  pan  /  fit -- all of them together"},
+
         // ── Diagnostics ───────────────────────────────────────────────────────
         {"Diagnostics", "win.dump-registry", {"<Ctrl>d"}, "",
          "Dump the widget registry to the log"},
-
-        // ── Drawers ───────────────────────────────────────────────────────────
-        {"Drawers", "win.toggle-left-drawer",  {"F9"},        "", "Hints drawer (left) -- open / close"},
-        {"Drawers", "win.toggle-right-drawer", {"<Shift>F9"}, "", "Report drawer (right) -- open / close"},
-        // Doc-only: Esc is heard by the window, and only while a drawer is open.
-        {"Drawers", "", {}, "Esc", "Close the open drawer"},
 
         // ── Edit (s046) ───────────────────────────────────────────────────────
         // Doc-only ON PURPOSE: an accelerator would take Ctrl+Z from every text
@@ -123,12 +123,11 @@ const std::vector<ShortcutSpec>& shortcut_registry() {
         {"Edit", "", {}, "Ctrl+Z", "Undo -- anywhere but a text box (which keeps its own)"},
         {"Edit", "", {}, "Ctrl+Shift+Z  /  Ctrl+Y", "Redo"},
 
-        // ── File (s002: the document-lifecycle stone) ─────────────────────────
-        {"File", "win.new",     {"<Ctrl>n"},        "", "New document"},
-        {"File", "win.open",    {"<Ctrl>o"},        "", "Open a document"},
-        {"File", "win.save",    {"<Ctrl>s"},        "", "Save"},
-        {"File", "win.save-as", {"<Ctrl><Shift>s"}, "", "Save as"},
-        {"File", "win.close",   {"<Ctrl>w"},        "", "Close the document (the window stays)"},
+        // ── File ─────────────────────────────────────────────────────────────────
+        {"File", "win.add-folder",    {"<Ctrl><Shift>o"}, "", "Add a folder to the library"},
+        {"File", "win.rescan",        {"F5"},             "", "Look for new photos in the library folders"},
+        {"File", "win.import",        {"<Ctrl><Shift>m"}, "", "Import from a memory card, a phone or a folder (s020)"},
+        {"File", "win.export",        {"<Ctrl><Shift>e"}, "", "Export copies of the selected photos (resized, converted)"},
 
         // ── General ───────────────────────────────────────────────────────────
         {"General", "win.shortcuts",     {"<Ctrl>question", "<Ctrl>slash"}, "",
@@ -138,7 +137,45 @@ const std::vector<ShortcutSpec>& shortcut_registry() {
 
         // ── Mouse ─────────────────────────────────────────────────────────────
         // Doc-only: a gesture is not a GAction, but the reader still needs it.
-        {"Mouse", "", {}, "Click a recent", "Open that document"},
+        {"Mouse", "", {}, "Right-click a folder", "Open it, hide it, or remove it from the library"},
+        {"Mouse", "", {}, "Right-click the Duplicates page", "Move all extras to Trash  /  Find again (s021)"},
+
+        // ── Photos (s002) ─────────────────────────────────────────────────────
+        {"Photos", "win.toggle-info", {"<Ctrl>i", "<Alt>Return"}, "",
+         "Info drawer -- the selected photos' details, editable"},
+        {"Photos", "", {}, "Ctrl+A", "Select every photo shown"},
+        {"Photos", "", {}, "Ctrl+click  /  Shift+click", "Add a photo  /  a range to the selection"},
+        {"Photos", "", {}, "Enter  /  leave the field", "Keep an edit in the info drawer"},
+        {"Photos", "", {}, "Double-click  /  Enter on a photo", "View it full size (s006)"},
+        {"Photos", "", {}, "1 \u2013 5  /  0", "Rate the selected photos  /  clear the rating (s009)"},
+        {"Photos", "", {}, "X", "Reject the selected photos  /  take the reject back"},
+        {"Photos", "", {}, "Delete", "Move the selected photos to the Trash (asks first; Ctrl+Z brings them back)"},
+        {"Photos", "", {}, "Right-click a photo", "View, rate, reject, add to an album, show in Files, move to Trash"},
+        {"Photos", "", {}, "Drag photos onto an album", "Add them to it (s012)"},
+        {"Photos", "", {}, "F2", "Rename the selected photo  /  several by a pattern (s013)"},
+        {"Photos", "win.find", {"<Ctrl>f"}, "", "Search the photos  (words, camera:, place:, tag:, year:, after: ... -- hover the box)"},
+        {"Photos", "", {}, "E", "Edit the photo: crop, rotate, straighten, light, colour -- the file never changes (s016)"},
+        {"Photos", "", {}, "R  /  Shift+R", "Rotate right  /  left"},
+        {"Photos", "", {}, "C", "Compare the selected photos side by side (one selected: its burst) (s017)"},
+        {"Photos", "", {}, "Right-click an album", "Rename it  /  delete it (the photos stay)"},
+
+        // ── Viewer (s006) ─────────────────────────────────────────────────────
+        // Doc-only: the viewer hears these itself while it is open (it has the
+        // focus), so they never shadow the grid's keys or a text box's.
+        {"Viewer", "", {}, "\u2192  /  \u2190", "Next  /  previous photo"},
+        {"Viewer", "", {}, "Home  /  End", "First  /  last photo"},
+        {"Viewer", "", {}, "Space", "Slideshow -- play  /  pause"},
+        {"Viewer", "", {}, "[  /  ]", "Slideshow -- slower  /  faster"},
+        {"Viewer", "", {}, "+  /  \u2212  /  scroll", "Zoom in  /  out"},
+        {"Viewer", "", {}, "Z  /  double-click", "Fit  \u2194  actual size"},
+        {"Viewer", "", {}, "Ctrl+0  /  Ctrl+1", "Fit  /  actual size"},
+        {"Viewer", "", {}, "1 \u2013 5  /  0  /  X", "Rate  /  clear  /  reject the photo shown"},
+        {"Viewer", "", {}, "Drag", "Move a zoomed photo"},
+        {"Viewer", "", {}, "F11  /  F", "Full screen"},
+        {"Viewer", "", {}, "Delete", "Move the photo shown to the Trash (asks first)"},
+        {"Viewer", "", {}, "Esc", "Stop the slideshow, then back to the photos"},
+        {"Viewer", "", {}, "A", "Cull: after each rating key, on to the next photo"},
+        {"Viewer", "", {}, "E", "Edit  (Enter: done, Esc: cancel, R / Shift+R: rotate, drag: crop)"},
 
     };
     return kReg;

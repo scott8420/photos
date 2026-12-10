@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Photos build. Deps (Ubuntu/Debian): libgtkmm-4.0-dev libspdlog-dev cmake g++.
+# Photos build. Deps (Ubuntu/Debian): libgtkmm-4.0-dev libspdlog-dev cmake g++
+# (+ libshumate-dev for the map tiles; Fedora: gtkmm4.0-devel spdlog-devel libshumate-devel).
 set -e
 cd "$(dirname "${BASH_SOURCE[0]}")"
 cmake -B build

@@ -1,31 +1,73 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <!-- Photos app icon (colour): a round button with a camera (Scott, s001).
-       The Rouster palette: a magenta-to-violet orb with a white camera.
-       A first pass to argue with; the Curvz source goes in photos.curvz/. -->
-  <!-- (Comments go inside <svg>: the pixbuf loader sniffs only the first bytes for it.) -->
+  <!-- Photos app icon (colour), s004: the glassy round button with a camera.
+       Same idea as s001 (Rouster magenta-to-violet orb, white camera), now a
+       glass bead: a deep tinted body, a soft glow welling up from the bottom,
+       a crisp specular cap across the top, a thin bright rim, and a camera
+       of frosted glass with a solid white lens (s021). Pure SVG gradients, no filters, so
+       every renderer (gdk-pixbuf, librsvg, GNOME Shell, KDE) draws it alike.
+       (Comments go inside <svg>: the pixbuf loader sniffs only the first bytes for it.) -->
   <defs>
-    <linearGradient id="orb" x1="0.2" y1="0" x2="0.8" y2="1">
-      <stop offset="0" stop-color="#ff6fb5"/>
-      <stop offset="0.55" stop-color="#c43fd6"/>
-      <stop offset="1" stop-color="#7a3cf0"/>
+    <!-- body: the s001 orb, a touch deeper at the bottom so the glass reads -->
+    <linearGradient id="body" x1="0.25" y1="0" x2="0.75" y2="1">
+      <stop offset="0"    stop-color="#ff7cc0"/>
+      <stop offset="0.5"  stop-color="#c43fd6"/>
+      <stop offset="1"    stop-color="#5b2bd8"/>
     </linearGradient>
-    <radialGradient id="shine" cx="0.35" cy="0.25" r="0.6">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.45"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    <!-- inner glow: light passing through the bead pools at the bottom -->
+    <radialGradient id="glow" cx="64" cy="112" r="56" fx="64" fy="122" gradientUnits="userSpaceOnUse">
+      <stop offset="0"   stop-color="#ffd1f0" stop-opacity="0.85"/>
+      <stop offset="0.45" stop-color="#ff8fd0" stop-opacity="0.35"/>
+      <stop offset="1"   stop-color="#ff8fd0" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="lens" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#38bdf8"/>
-      <stop offset="1" stop-color="#3a1d6e"/>
+    <!-- edge darkening: glass is thicker at the rim -->
+    <radialGradient id="edge" cx="64" cy="62" r="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0.72" stop-color="#2a0d55" stop-opacity="0"/>
+      <stop offset="1"    stop-color="#2a0d55" stop-opacity="0.45"/>
+    </radialGradient>
+    <!-- specular cap across the top -->
+    <linearGradient id="cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"   stop-color="#ffffff" stop-opacity="0.85"/>
+      <stop offset="1"   stop-color="#ffffff" stop-opacity="0.04"/>
     </linearGradient>
+    <!-- rim: bright at the top and bottom, dim at the sides -->
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0"    stop-color="#ffffff" stop-opacity="0.9"/>
+      <stop offset="0.45" stop-color="#ffffff" stop-opacity="0.1"/>
+      <stop offset="1"    stop-color="#ffc4ec" stop-opacity="0.7"/>
+    </linearGradient>
+    <!-- frosted camera: white at the top fading to a pale lilac -->
+    <linearGradient id="frost" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.98"/>
+      <stop offset="1" stop-color="#f1dcff" stop-opacity="0.92"/>
+    </linearGradient>
+    <radialGradient id="shadow" cx="64" cy="120" r="50" gradientTransform="matrix(1 0 0 0.16 0 100.8)" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1a0833" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#1a0833" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <circle cx="64" cy="66" r="58" fill="#2a1446" opacity="0.35"/>
-  <circle cx="64" cy="62" r="58" fill="url(#orb)"/>
-  <circle cx="64" cy="62" r="58" fill="url(#shine)"/>
-  <circle cx="64" cy="62" r="54" fill="none" stroke="#ffffff" stroke-opacity="0.25" stroke-width="3"/>
-  <path fill="#ffffff" d="M51 37h26l5 9h9a8 8 0 0 1 8 8v28a8 8 0 0 1-8 8H37a8 8 0 0 1-8-8V54a8 8 0 0 1 8-8h9z"/>
-  <circle cx="64" cy="68" r="16" fill="url(#lens)"/>
-  <circle cx="64" cy="68" r="16" fill="none" stroke="#ffffff" stroke-width="4"/>
-  <circle cx="58" cy="62" r="4" fill="#ffffff" opacity="0.8"/>
-  <circle cx="88" cy="54" r="3" fill="#c43fd6"/>
+
+  <!-- soft contact shadow under the bead -->
+  <ellipse cx="64" cy="120" rx="50" ry="8" fill="url(#shadow)"/>
+
+  <!-- the bead -->
+  <circle cx="64" cy="62" r="58" fill="url(#body)"/>
+  <circle cx="64" cy="62" r="58" fill="url(#glow)"/>
+  <circle cx="64" cy="62" r="58" fill="url(#edge)"/>
+
+  <!-- the camera, frosted glass with a faint shadow under it -->
+  <path fill="#2a0d55" fill-opacity="0.25" d="M51 40h26l5 9h9a8 8 0 0 1 8 8v28a8 8 0 0 1-8 8H37a8 8 0 0 1-8-8V57a8 8 0 0 1 8-8h9z"/>
+  <path fill="url(#frost)" d="M51 37h26l5 9h9a8 8 0 0 1 8 8v28a8 8 0 0 1-8 8H37a8 8 0 0 1-8-8V54a8 8 0 0 1 8-8h9z"/>
+  <!-- s021: the lens is solid white (Scott), set off from the frosted body by a thin violet ring -->
+  <circle cx="64" cy="68" r="17.5" fill="#7b2fd2" fill-opacity="0.55"/>
+  <circle cx="64" cy="68" r="15" fill="#ffffff"/>
+  <circle cx="88" cy="54" r="3" fill="#ff5fae"/>
+
+  <!-- specular cap: a wide glossy crescent over the top half -->
+  <path fill="url(#cap)" d="M16 52C16 25 38 9 64 9s48 16 48 43c-12-9-28-13-48-13S28 43 16 52z"/>
+  <!-- small hot spot -->
+  <ellipse cx="42" cy="22" rx="9" ry="4.5" transform="rotate(-28 42 22)" fill="#ffffff" fill-opacity="0.8"/>
+
+  <!-- thin bright rim -->
+  <circle cx="64" cy="62" r="57" fill="none" stroke="url(#rim)" stroke-width="2"/>
 </svg>

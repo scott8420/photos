@@ -23,12 +23,23 @@ class Thumbnail : public Gtk::DrawingArea {
 public:
     Thumbnail(const model::Photo& photo, int size);
     void set_size(int size);
+    void set_frame(int w, int h);   // s002: not square (the info drawer's preview)
     const std::string& id() const { return m_photo.id; }
+    // s009: the rating badge follows edits (the tile keeps a copy of the photo).
+    void set_rating(int rating);
+    void set_develop(const model::develop::Develop& d);   // s016: the edit follows too
+    void set_badges(bool on) { m_badges = on; }   // the drawer's preview: none
 
 private:
     void draw(const Cairo::RefPtr<Cairo::Context>& cr, int w, int h);
     model::Photo m_photo;
+    bool m_badges = true;   // s009
 };
+
+// s006: the placeholder alone (gradient, sun, hills) -- what the viewer
+// shows for a photo with no pixels (fixtures, or a file that will not decode).
+void paint_placeholder(const Cairo::RefPtr<Cairo::Context>& cr, const model::Photo& p,
+                       double x, double y, double w, double h);
 
 class FolderCover : public Gtk::DrawingArea {
 public:

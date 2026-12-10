@@ -10,8 +10,3 @@ Categories=Graphics;Photography;
 StartupNotify=true
 StartupWMClass=io.github.scott8420.Photos
 DBusActivatable=true
-Actions=send-clipboard;
-
-[Desktop Action send-clipboard]
-Name=Send clipboard
-Exec=@EXEC@ --send-clipboard

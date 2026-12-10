@@ -1,4 +1,9 @@
 #include "Thumbnail.hpp"
+#include "ThumbCache.hpp"
+#include "model/Filter.hpp"
+#include "Develop.hpp"
+
+#include <algorithm>
 
 #include <cmath>
 #include <numbers>
@@ -61,7 +66,45 @@ void paint(const Cairo::RefPtr<Cairo::Context>& cr, const model::Photo& p,
     cr->restore();
 }
 
+// s003: the real pixels when the cache has them, cropped to fill (like every
+// photo grid); else the placeholder, and ask for them. Asking from draw means
+// only tiles that are actually painted (on screen) queue a decode. `owner`
+// redraws when they arrive; a dead owner's slot drops out (sigc::trackable).
+void paint_photo(const Cairo::RefPtr<Cairo::Context>& cr, const model::Photo& p,
+                 double x, double y, double w, double h, Gtk::Widget& owner) {
+    auto* cache = ThumbCache::get();
+    Cairo::RefPtr<Cairo::ImageSurface> s;
+    if (cache && !p.path.empty()) {
+        s = cache->ready(p.path);
+        if (!s && !cache->failed(p.path))
+            cache->request(p.path, sigc::mem_fun(owner, &Gtk::Widget::queue_draw));
+    }
+    // s016: the photo's edit, on the small pixels (or on its placeholder).
+    if (!p.develop.identity()) {
+        if (s) s = dev::developed(p.path + "#thumb", s, p.develop);
+        else s = dev::developed("#ph:" + p.id, dev::placeholder_surface(p, 256), p.develop);
+    }
+    if (!s) { paint(cr, p, x, y, w, h); return; }
+    const double sw = s->get_width(), sh = s->get_height();
+    const double k = std::max(w / sw, h / sh);
+    cr->save();
+    cr->rectangle(x, y, w, h);
+    cr->clip();
+    cr->translate(x + (w - sw * k) / 2, y + (h - sh * k) / 2);
+    cr->scale(k, k);
+    auto pat = Cairo::SurfacePattern::create(s);
+    pat->set_filter(Cairo::SurfacePattern::Filter::GOOD);
+    cr->set_source(pat);
+    cr->paint();
+    cr->restore();
+}
+
 }  // namespace
+
+void paint_placeholder(const Cairo::RefPtr<Cairo::Context>& cr, const model::Photo& p,
+                       double x, double y, double w, double h) {
+    paint(cr, p, x, y, w, h);
+}
 
 Thumbnail::Thumbnail(const model::Photo& photo, int size) : m_photo(photo) {
     set_name("thumb." + photo.id);
@@ -76,10 +119,55 @@ void Thumbnail::set_size(int size) {
     set_content_height(size);
 }
 
+void Thumbnail::set_frame(int w, int h) {
+    set_content_width(w);
+    set_content_height(h);
+}
+
+void Thumbnail::set_rating(int rating) {
+    if (m_photo.rating == rating) return;
+    m_photo.rating = rating;
+    queue_draw();
+}
+
+void Thumbnail::set_develop(const model::develop::Develop& d) {
+    if (m_photo.develop == d) return;
+    m_photo.develop = d;
+    queue_draw();
+}
+
 void Thumbnail::draw(const Cairo::RefPtr<Cairo::Context>& cr, int w, int h) {
     rounded(cr, 0, 0, w, h, std::min(w, h) * 0.08);
     cr->clip();
-    paint(cr, m_photo, 0, 0, w, h);
+    paint_photo(cr, m_photo, 0, 0, w, h, *this);
+    if (!m_badges || m_photo.rating == 0) return;
+
+    // s009: the rating, as a pill in the bottom-left corner. A reject dims
+    // the photo and wears a red x instead -- still there, clearly set aside.
+    const bool rejected = m_photo.rating < 0;
+    if (rejected) {
+        cr->set_source_rgba(0.05, 0.03, 0.08, 0.55);
+        cr->paint();
+    }
+    auto layout = create_pango_layout(model::stars_text(m_photo.rating));
+    Pango::FontDescription font;
+    font.set_weight(Pango::Weight::BOLD);
+    font.set_size(int(std::clamp(h * 0.075, 8.0, 13.0) * PANGO_SCALE));
+    layout->set_font_description(font);
+    int tw = 0, th = 0;
+    layout->get_pixel_size(tw, th);
+    const double pad = std::max(3.0, h * 0.025);
+    const double bw = tw + pad * 2.4, bh = th + pad * 0.8;
+    const double bx = rejected ? w - bw - pad * 1.5 : pad * 1.5;
+    const double by = rejected ? pad * 1.5 : h - bh - pad * 1.5;
+    rounded(cr, bx, by, bw, bh, bh / 2);
+    if (rejected) cr->set_source_rgba(0.86, 0.15, 0.27, 0.92);
+    else          cr->set_source_rgba(0.08, 0.05, 0.14, 0.72);
+    cr->fill();
+    if (rejected) cr->set_source_rgb(1, 1, 1);
+    else          cr->set_source_rgb(0.984, 0.749, 0.141);   // the drawer's star gold
+    cr->move_to(bx + pad * 1.2, by + pad * 0.4);
+    layout->show_in_cairo_context(cr);
 }
 
 FolderCover::FolderCover(std::vector<model::Photo> photos, int size) : m_photos(std::move(photos)) {
@@ -97,20 +185,20 @@ void FolderCover::draw(const Cairo::RefPtr<Cairo::Context>& cr, int w, int h) {
     const double gap = 3;
     const auto n = m_photos.size();
     if (n == 0) return;
-    if (n == 1) { paint(cr, m_photos[0], 0, 0, w, h); return; }
+    if (n == 1) { paint_photo(cr, m_photos[0], 0, 0, w, h, *this); return; }
     if (n == 2) {
         const double hw = (w - gap) / 2;
-        paint(cr, m_photos[0], 0, 0, hw, h);
-        paint(cr, m_photos[1], hw + gap, 0, hw, h);
+        paint_photo(cr, m_photos[0], 0, 0, hw, h, *this);
+        paint_photo(cr, m_photos[1], hw + gap, 0, hw, h, *this);
         return;
     }
     // 3 or 4: the newest takes the left half, the rest stack on the right.
     const double hw = (w - gap) / 2;
-    paint(cr, m_photos[0], 0, 0, hw, h);
+    paint_photo(cr, m_photos[0], 0, 0, hw, h, *this);
     const std::size_t rest = n - 1;
     const double rh = (h - gap * (rest - 1)) / rest;
     for (std::size_t i = 0; i < rest; ++i)
-        paint(cr, m_photos[i + 1], hw + gap, i * (rh + gap), hw, rh);
+        paint_photo(cr, m_photos[i + 1], hw + gap, i * (rh + gap), hw, rh, *this);
 }
 
 }  // namespace photos

@@ -1,9 +1,12 @@
 #include "Shell.hpp"
 #include "Log.hpp"
 #include "Look.hpp"
+#include "model/Compare.hpp"
 
 #include <gtkmm/headerbar.h>
+#include <gtkmm/button.h>
 #include <gtkmm/label.h>
+#include <gtkmm/image.h>
 #include <gtkmm/scrolledwindow.h>
 #include <gtkmm/gestureclick.h>
 #include <gtkmm/gesturedrag.h>
@@ -30,9 +33,25 @@ void Shell::build_shell() {  // zone: window + sidebar + stack
     m_logo_button.set_action_name("win.about");
     header->pack_start(m_logo_button);
 
+    // s003: where the photos come from, one click away.
+    auto folder = Gtk::make_managed<Gtk::Button>();
+    folder->set_name("shell.choose_folder");
+    folder->set_icon_name("folder-open-symbolic");
+    folder->set_tooltip_text("Add a folder to the library (Ctrl+Shift+O)");
+    folder->set_action_name("win.add-folder");
+    header->pack_start(*folder);
+
     m_menu_button.set_icon_name("open-menu-symbolic");
     m_menu_button.set_menu_model(build_menu());
     header->pack_end(m_menu_button);
+    // s018: the info drawer's own button, always in the same place, on every
+    // page and in the viewer. Bound to the stateful win.toggle-info, so it
+    // shows pressed while the drawer is open.
+    m_info_header.set_name("shell.info_button");
+    m_info_header.set_icon_name("sidebar-show-right-symbolic");
+    m_info_header.set_tooltip_text("Info: everything about the selected photos  (Ctrl+I)");
+    m_info_header.set_action_name("win.toggle-info");
+    header->pack_end(m_info_header);
     set_titlebar(*header);
 
     // StackSidebar drives the Stack: adding a page with a title makes a sidebar
@@ -43,152 +62,72 @@ void Shell::build_shell() {  // zone: window + sidebar + stack
     m_stack.set_hexpand(true);
     m_stack.set_vexpand(true);
 
-    build_drawers();          // the stack becomes the overlay's base
     if (look::enabled()) {
         // s001: the look -- the coloured shell. The window carries .look (every
         // rule in look.css hangs off it) and the sidebar is built from data.
         add_css_class("look");
+        m_colour = model::colour::load(colour_file());   // s022
         build_nav();
         m_body.append(m_nav_pane);
     } else {
         m_body.append(m_sidebar);
     }
-    m_body.append(m_overlay);
-    set_child(m_body);
-}
+    m_body.append(m_stack);
+    // s006: the body and the viewer take turns being the whole window.
+    m_window_stack.set_transition_type(Gtk::StackTransitionType::CROSSFADE);
+    m_window_stack.set_transition_duration(180);
+    m_window_stack.add(m_body, "main");
+    m_window_stack.add(m_viewer, "viewer");
+    m_window_stack.add(m_compare, "compare");   // s017
+    m_window_stack.set_visible_child("main");
 
-// ─────────────────────────────────────────────────────────────────────────────
-// The edge drawers. The content (here the stack) is the overlay's BASE; the
-// drawer parts float on top, so opening one never reshuffles what is under it.
-// Left teaches (hints, rules), right reports (stats, scores) -- the games'
-// convention. Only one opens at a time; model::Drawers owns that rule and
-// apply_drawers paints it. Stacking order, bottom -> top: scrim, tabs,
-// revealers -- an open drawer covers its own tab, and the scrim catches a
-// click anywhere else.
-// ─────────────────────────────────────────────────────────────────────────────
-void Shell::build_drawers() {  // zone: overlay + two edge drawers, tabs, scrim
-    m_overlay.set_child(m_stack);
-    m_overlay.set_hexpand(true);
-    m_overlay.set_vexpand(true);
-
-    // Left: the hints drawer. A real app replaces the panel's contents; the
-    // revealer, the tab, the scrim and the keys stay as they are.
-    m_left_panel.add_css_class("background");   // opaque, from the theme
-    m_left_panel.add_css_class("drawer-panel");
-    m_left_panel.add_css_class("left");
-    m_left_panel.set_size_request(260, -1);
+    // s018: the window is [ the stack, with a pull tab on its right edge |
+    // the info drawer ]. The drawer is docked, not floated: opening it makes
+    // room, so no photo is ever under it. The tab shows while it is shut.
+    m_window_stack.set_hexpand(true);
+    // Only the page showing counts toward the window's width, so opening the
+    // drawer beside a narrow page does not push the window wider because some
+    // hidden page (the viewer's toolbar) is wide.
+    m_window_stack.set_hhomogeneous(false);
+    m_stack.set_hhomogeneous(false);
+    m_edge.set_child(m_window_stack);
+    m_edge.set_hexpand(true);
+    m_info_tab.set_name("shell.info_tab");
+    m_info_tab.add_css_class("info-tab");
     {
-        auto title = Gtk::make_managed<Gtk::Label>("Hints");
-        title->set_xalign(0.0f);
-        title->add_css_class("title-4");
-        auto body = Gtk::make_managed<Gtk::Label>();
-        body->set_wrap(true);
-        body->set_xalign(0.0f);
-        body->set_yalign(0.0f);
-        body->set_vexpand(true);
-        body->set_markup(
-            "Hidden until you want it. Open with the left edge tab, <b>F9</b>, or "
-            "the menu; close with <b>Esc</b>, a click outside, or the same key.\n\n"
-            "In a game this is where the rules and the live hints live.");
-        m_left_panel.append(*title);
-        m_left_panel.append(*body);
+        auto box = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 4);
+        auto arrow = Gtk::make_managed<Gtk::Image>();
+        arrow->set_from_icon_name("pan-start-symbolic");
+        auto word = Gtk::make_managed<Gtk::Label>("I\nn\nf\no");
+        word->set_justify(Gtk::Justification::CENTER);
+        word->add_css_class("info-tab-word");
+        box->append(*arrow);
+        box->append(*word);
+        m_info_tab.set_child(*box);
     }
-    m_left_drawer.set_child(m_left_panel);
-    m_left_drawer.set_transition_type(Gtk::RevealerTransitionType::SLIDE_RIGHT);
-    m_left_drawer.set_transition_duration(240);
-    m_left_drawer.set_halign(Gtk::Align::START);
-    m_left_drawer.set_valign(Gtk::Align::FILL);
-    m_left_drawer.set_reveal_child(false);
-
-    // Right: the report drawer. It refreshes each time it opens
-    // (refresh_right_drawer) -- the report is read on demand, not kept live.
-    m_right_panel.add_css_class("background");
-    m_right_panel.add_css_class("drawer-panel");
-    m_right_panel.add_css_class("right");
-    m_right_panel.set_size_request(260, -1);
-    {
-        auto title = Gtk::make_managed<Gtk::Label>("Report");
-        title->set_xalign(0.0f);
-        title->add_css_class("title-4");
-        m_right_report.set_wrap(true);
-        m_right_report.set_xalign(0.0f);
-        m_right_report.set_yalign(0.0f);
-        m_right_report.set_vexpand(true);
-        m_right_panel.append(*title);
-        m_right_panel.append(m_right_report);
-    }
-    m_right_drawer.set_child(m_right_panel);
-    m_right_drawer.set_transition_type(Gtk::RevealerTransitionType::SLIDE_LEFT);
-    m_right_drawer.set_transition_duration(240);
-    m_right_drawer.set_halign(Gtk::Align::END);
-    m_right_drawer.set_valign(Gtk::Align::FILL);
-    m_right_drawer.set_reveal_child(false);
-
-    // The scrim: transparent, full size, shown only while a drawer is open.
-    m_scrim.add_css_class("drawer-scrim");
-    m_scrim.set_hexpand(true);
-    m_scrim.set_vexpand(true);
-    m_scrim.set_visible(false);
-    {
-        auto click = Gtk::GestureClick::create();
-        click->signal_released().connect([this](int, double, double) { on_close_drawers(); });
-        m_scrim.add_controller(click);
-    }
-
-    // The tabs: plain buttons; their invisible-until-hover look is pure CSS.
-    m_left_tab.set_label("\u203A");    // ›
-    m_left_tab.add_css_class("drawer-tab");
-    m_left_tab.set_halign(Gtk::Align::START);
-    m_left_tab.set_valign(Gtk::Align::CENTER);
-    m_left_tab.set_tooltip_text("Hints (F9)");
-    m_left_tab.set_action_name("win.toggle-left-drawer");
-
-    m_right_tab.set_label("\u2039");   // ‹
-    m_right_tab.add_css_class("drawer-tab-right");
-    m_right_tab.set_halign(Gtk::Align::END);
-    m_right_tab.set_valign(Gtk::Align::CENTER);
-    m_right_tab.set_tooltip_text("Report (Shift+F9)");
-    m_right_tab.set_action_name("win.toggle-right-drawer");
-
-    m_overlay.add_overlay(m_scrim);
-    m_overlay.add_overlay(m_left_tab);
-    m_overlay.add_overlay(m_right_tab);
-    m_overlay.add_overlay(m_left_drawer);
-    m_overlay.add_overlay(m_right_drawer);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// s002 -- the Document page: the document-lifecycle stone, exercised. A stack
-// of two children: "welcome" while nothing is open (WelcomePage: New / Open /
-// the recent documents) and "editor" while something is (the demo document, a
-// plain text file). set_closed() flips between them. In a seeded app this
-// stack IS the main content; in Photos it is one sidebar page among the others.
-// ─────────────────────────────────────────────────────────────────────────────
-void Shell::build_document_page() {  // zone: welcome | editor
-    m_welcome.on_new    = [this] { activate_action("win.new"); };
-    m_welcome.on_open   = [this] { activate_action("win.open"); };
-    m_welcome.on_recent = [this](const std::string& p) { on_recent_open(p); };
-
-    m_doc_view.set_monospace(true);
-    m_doc_view.set_wrap_mode(Gtk::WrapMode::WORD_CHAR);
-    m_doc_view.set_left_margin(12);
-    m_doc_view.set_right_margin(12);
-    m_doc_view.set_top_margin(12);
-    m_doc_view.set_bottom_margin(12);
-    // The buffer's own modified flag IS the dirty flag: typing sets it, load
-    // and save clear it, and the title follows.
-    m_doc_view.get_buffer()->signal_modified_changed().connect([this] {
-        m_doc.dirty = m_doc.open && m_doc_view.get_buffer()->get_modified();
-        update_title();
+    m_info_tab.set_halign(Gtk::Align::END);
+    // Low on the edge, not centred: the viewer's "next" button owns the middle.
+    m_info_tab.set_valign(Gtk::Align::END);
+    m_info_tab.set_margin_bottom(150);
+    m_info_tab.set_tooltip_text("Info  (Ctrl+I)");
+    m_info_tab.set_action_name("win.toggle-info");
+    m_edge.add_overlay(m_info_tab);
+    m_info_reveal.set_transition_type(Gtk::RevealerTransitionType::SLIDE_LEFT);
+    m_info_reveal.set_transition_duration(200);
+    m_info_reveal.set_child(m_info);
+    m_info_reveal.set_reveal_child(false);
+    // A closed revealer still asks for its child's width in GTK 4 (s002), so
+    // it is hidden outright once the slide-out ends.
+    m_info_reveal.set_visible(false);
+    m_info_reveal.property_child_revealed().signal_changed().connect([this] {
+        if (!m_info_reveal.get_child_revealed() && !m_info_reveal.get_reveal_child())
+            m_info_reveal.set_visible(false);
     });
-    m_doc_scroll.set_child(m_doc_view);
-    m_doc_scroll.set_vexpand(true);
-    m_doc_scroll.set_hexpand(true);
-
-    m_doc_stack.set_transition_type(Gtk::StackTransitionType::CROSSFADE);
-    m_doc_stack.add(m_welcome, "welcome");
-    m_doc_stack.add(m_doc_scroll, "editor");
-    m_stack.add(m_doc_stack, "document", "Document");
+    // The viewer opening or closing changes what the drawer is about.
+    m_window_stack.property_visible_child_name().signal_changed().connect([this] { repaint_info(); });
+    m_frame.append(m_edge);
+    m_frame.append(m_info_reveal);
+    set_child(m_frame);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -236,6 +175,10 @@ void Shell::build_nav() {  // zone: the look's sidebar
         }
         m_nav.append(*row);
     }
+    m_base_nav = m_nav_entries.size();   // s012: the ALBUMS rows follow
+    m_album_menu.set_parent(m_nav);
+    m_album_menu.set_has_arrow(false);
+    rebuild_album_nav();
     m_nav.signal_row_selected().connect([this](Gtk::ListBoxRow* row) {
         if (!row) return;
         const int i = row->get_index();
@@ -251,219 +194,182 @@ void Shell::build_nav() {  // zone: the look's sidebar
 
 // s001 -- the two library pages. They paint from m_library; the Shell owns
 // which folder is showing and what a click means.
+void Shell::build_pages() {  // zone: the pages (s010: Photos' own only)
+    build_library_pages();
+}
+
+// s011: the photo right-click menu. Every item is a win.* action, so the
+// keys shown beside them are the same facts the shortcuts window lists.
+Glib::RefPtr<Gio::Menu> Shell::build_photo_menu() {  // zone
+    auto menu = Gio::Menu::create();
+    auto view = Gio::Menu::create();
+    view->append("View", "win.view-selected");
+    view->append("Slideshow from here", "win.slideshow-selected");
+    view->append("Compare", "win.compare");   // s017
+    menu->append_section(view);
+    auto rate = Gio::Menu::create();
+    auto stars = Gio::Menu::create();
+    for (int n = 5; n >= 1; --n) {
+        std::string label;
+        for (int i = 0; i < n; ++i) label += "\u2605";
+        stars->append(label, "win.rate(" + std::to_string(n) + ")");
+    }
+    stars->append("Clear rating", "win.rate(0)");
+    rate->append_submenu("Rate", stars);
+    rate->append("Reject  /  take back", "win.reject");
+    menu->append_section(rate);
+    // s016: editing -- the file itself is never changed.
+    auto edit = Gio::Menu::create();
+    edit->append("Edit\u2026", "win.edit-photo");
+    edit->append("Rotate left", "win.rotate-left");
+    edit->append("Rotate right", "win.rotate-right");
+    edit->append("Reset edit", "win.reset-edit");
+    edit->append("Save as a new photo\u2026", "win.save-copy");
+    edit->append("Edit in Klimt\u2026", "win.edit-in-klimt");
+    menu->append_section(edit);
+    auto files = Gio::Menu::create();
+    files->append("Rename\u2026", "win.rename-photos");   // s013
+    auto move = Gio::Menu::create();
+    int shown = 0;
+    for (const auto& f : m_library.folders()) {
+        if (++shown > 12) break;
+        auto item = Gio::MenuItem::create(f.name, "");
+        item->set_action_and_target("win.move-to", Glib::Variant<Glib::ustring>::create(f.path));
+        move->append_item(item);
+    }
+    auto other = Gio::Menu::create();
+    other->append("Other folder\u2026", "win.move-choose");
+    move->append_section(other);
+    files->append_submenu("Move to", move);
+    files->append("Export\u2026", "win.export");   // s020
+    files->append("Show in Files", "win.show-in-files");
+    files->append("Show on map", "win.show-on-map");   // s015
+    menu->append_section(files);
+    // s012: albums -- add to one (or a new one); take out of the one shown.
+    auto albums = Gio::Menu::create();
+    auto to = Gio::Menu::create();
+    for (const auto& [id, a] : m_albums.list()) {
+        auto item = Gio::MenuItem::create(a.name, "");
+        item->set_action_and_target("win.album-add", Glib::Variant<Glib::ustring>::create(id));
+        to->append_item(item);
+    }
+    auto fresh = Gio::Menu::create();
+    fresh->append("New album\u2026", "win.album-new-from-selection");
+    to->append_section(fresh);
+    albums->append_submenu("Add to album", to);
+    if (!m_album.empty()) albums->append("Remove from this album", "win.album-take-out");
+    menu->append_section(albums);
+    auto del = Gio::Menu::create();
+    del->append("Move to Trash\u2026", "win.trash-photos");
+    menu->append_section(del);
+    return menu;
+}
+
 void Shell::build_library_pages() {  // zone: All photos + Folders
     m_library_page.on_clear_folder = [this] { on_clear_folder(); };
-    m_library_page.on_selected = [this](const std::string& id) { on_photo_selected(id); };
+    m_library_page.on_selected = [this](const std::vector<std::string>& ids) { on_photo_selected(ids); };
+    // s002 -- the info drawer: each edit is a handler, each handler one verb.
+    auto& info = m_info;   // s018: the window's drawer
+    info.on_field      = [this](const auto& ids, auto f, const auto& v) { on_info_field(ids, f, v); };
+    info.on_rating     = [this](const auto& ids, int n) { on_info_rating(ids, n); };
+    info.on_add_tags   = [this](const auto& ids, const auto& raw) { on_info_add_tags(ids, raw); };
+    info.on_remove_tag = [this](const auto& ids, const auto& t) { on_info_remove_tag(ids, t); };
+    info.on_revert     = [this](const auto& ids) { on_info_revert(ids); };
+    info.on_close      = [this] { if (m_info_open) on_toggle_info(); };
     m_folders_page.on_open = [this](const std::string& p) { on_open_folder(p); };
+    m_folders_page.on_add_root = [this] { on_add_folder(); };                          // s007
+    m_folders_page.on_remove_root = [this](const std::string& p) { on_remove_folder(p); };  // s007
+    m_folders_page.on_hide   = [this](const std::string& p) { on_hide_folder(p); };         // s008
+    m_folders_page.on_unhide = [this](const std::string& p) { on_unhide_folder(p); };       // s008
+    m_timeline_page.on_open = [this](const std::string& k) { on_open_when(k); };            // s014
+    m_map_page.on_open = [this](const model::geo::Pin& pin) { on_open_area(pin); };          // s015
+    // s006 -- the viewer.
+    m_library_page.on_view = [this](const std::string& id, bool play) { on_view_photo(id, play); };
+    m_viewer.lookup = [this](const std::string& id) { return m_library.find(id); };
+    m_viewer.on_close = [this] { on_close_viewer(); };
+    // s019: duplicates -- the extras go through the Trash question.
+    m_dupes_page.on_trash = [this](const std::vector<std::string>& ids) { on_trash_request(ids); };
+    m_dupes_page.on_compare = [this](const std::vector<std::string>& ids) {
+        auto four = ids;
+        if (four.size() > std::size_t(model::compare::kMaxPanes)) four.resize(std::size_t(model::compare::kMaxPanes));
+        m_compare.open(four);
+        m_window_stack.set_visible_child("compare");
+    };
+    m_dupes_page.on_view = [this](const std::string& id) {
+        m_viewer.open({id}, 0, false);
+        m_window_stack.set_visible_child("viewer");
+        m_viewer.grab_focus();
+    };
+    // s018: the drawer follows the photo the viewer shows.
+    m_viewer.on_current = [this](const std::string&) { repaint_info(); };
+    // s017: compare.
+    m_compare.lookup = [this](const std::string& id) { return m_library.find(id); };
+    m_compare.on_close = [this] { on_close_compare(); };
+    m_compare.on_rate_key = [this](const std::string& id, guint k) {
+        int n = 0;
+        if (id.empty() || !rating_key(k, n)) return false;
+        on_rate_key({id}, n);
+        return true;
+    };
+    m_compare.on_keep_only = [this](const std::string& keep, const std::vector<std::string>& others) {
+        model::meta::keep_only(m_photo_journal, m_library, keep, others);
+        m_compare.refresh();
+    };
+    // s017: cull -- the viewer's tally line.
+    m_viewer.describe_walk = [this](const std::vector<std::string>& ids) {
+        return model::cull::describe(model::cull::tally(m_library, ids));
+    };
+    // s016: the editor.
+    m_viewer.on_develop = [this](const std::string& id, const model::develop::Develop& d) {
+        model::meta::set_develop(m_photo_journal, m_library, {id}, d);
+    };
+    m_viewer.on_rotate = [this](const std::string& id, int q) { on_rotate_photos({id}, q); };
+    m_viewer.on_save_copy = [this](const std::string& id) { on_save_copy(id); };
+    m_viewer.on_klimt = [this](const std::string& id) { on_edit_in_klimt(id); };
+    // s011: Delete in the viewer -- the photo on screen, after the question.
+    m_viewer.on_delete = [this] { if (!m_viewer.current().empty()) on_trash_request({m_viewer.current()}); };
+    m_library_page.set_photo_menu(build_photo_menu());
+    m_viewer.on_fullscreen = [this](bool on) { on_viewer_fullscreen(on); };
+    // s009: rating from the viewer -- the photo on screen.
+    m_viewer.on_rate_key = [this](guint keyval) {
+        int n = 0;
+        if (!rating_key(keyval, n) || m_viewer.current().empty()) return false;
+        on_rate_key({m_viewer.current()}, n);
+        return true;
+    };
+    m_library_page.on_filter_changed = [this] {
+        if (auto lg = log::get(log::Area::Shell))
+            lg->info("filter: {}", m_library_page.filter().active() ? m_library_page.filter().describe() : "none");
+    };
+    // The window manager can change it too (a keyboard shortcut of its own).
+    property_fullscreened().signal_changed().connect([this] {
+        m_viewer.set_fullscreen_shown(is_fullscreen());
+        if (!is_fullscreen()) m_viewer_fullscreened = false;
+    });
     m_library_page.show(m_library, m_folder);
+    m_info.show(m_library, {});
     m_folders_page.show(m_library);
     m_stack.add(m_library_page, "library", "All photos");
     m_stack.add(m_folders_page, "folders", "Folders");
-}
-
-void Shell::build_pages() {  // zone: the pattern pages
-    build_library_pages();   // s001: first, so they lead the plain shell's sidebar too
-    // Page 0 (s002) -- the Document: first, so Photos opens on it.
-    build_document_page();
-
-    // Page 1 -- Recents: a live list + explanation. The menu's Open-recent
-    // submenu and this list are the same data, two surfaces (CANON: two
-    // surfaces, one mechanism).
-    auto intro = Gtk::make_managed<Gtk::Label>();
-    intro->set_wrap(true);
-    intro->set_xalign(0.0f);
-    intro->set_margin(12);
-    intro->set_markup(
-        "<b>Recent menu</b> -- actions + a JSON pump, composed.\n\n"
-        "Every document you open or save on the Document page lands here, under "
-        "\"Open recent\" in the menu and on the welcome page -- three surfaces, "
-        "one list, one naming rule (model::recents_labels). It persists to a JSON "
-        "file in the XDG data dir and prunes entries that have since vanished.\n\n"
-        "The list is core data; the UI resolves the path and drives the menu. "
-        "See docs/two-layer-seam.md and model/Recents.hpp.");
-    m_recents_page.append(*intro);
-
-    m_recents_list.set_selection_mode(Gtk::SelectionMode::NONE);
-    m_recents_scroll.set_child(m_recents_list);
-    m_recents_scroll.set_policy(Gtk::PolicyType::NEVER, Gtk::PolicyType::AUTOMATIC);
-    m_recents_scroll.set_vexpand(true);
-    m_recents_page.append(m_recents_scroll);
-    m_stack.add(m_recents_page, "recents", "Recent menu");
-
-    // Page 2 -- Registry: the debuggability payoff. The button dumps the live
-    // name->widget tree to the log (also callable from gdb as registry::dump()).
-    auto reg = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 12);
-    reg->set_margin(12);
-    auto reg_intro = Gtk::make_managed<Gtk::Label>();
-    reg_intro->set_wrap(true);
-    reg_intro->set_xalign(0.0f);
-    reg_intro->set_markup(
-        "<b>Registry</b> -- the live address book Named&lt;W&gt; fills.\n\n"
-        "Every widget here was named at construction and registered by "
-        "Named&lt;W&gt;. \"Dump\" prints the live tree -- the same call is your "
-        "friend in gdb when a backtrace frame is otherwise a bare pointer. See "
-        "docs/widget-naming.md for why this is the LIGHT half of naming.");
-    auto dump_btn = Gtk::make_managed<Gtk::Button>("Dump registry to the log");
-    dump_btn->set_halign(Gtk::Align::START);
-    dump_btn->set_action_name("win.dump-registry");
-    reg->append(*reg_intro);
-    reg->append(*dump_btn);
-    m_stack.add(*reg, "registry", "Registry");
-
-    build_undo_page();   // s046
-    build_tile_page();   // the quick-settings-tile stone
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// The Tile page -- the quick-settings-tile stone's visible end. Whatever the
-// tile (or `photos --send`) hands over lands here, newest first. An app seeded
-// from Photos replaces this page with its real destination (jot: the Inbox;
-// Fowler: the Check page) and keeps App's two actions as they are.
-void Shell::build_tile_page() {  // zone: the Tile page
-    m_tile_page.set_margin(12);
-    auto intro = Gtk::make_managed<Gtk::Label>();
-    intro->set_wrap(true);
-    intro->set_xalign(0.0f);
-    intro->set_markup(
-        "<b>Quick-settings tile</b> -- text from outside the window.\n\n"
-        "Install with <tt>./install.sh</tt>, log out and in, and a Photos tile "
-        "sits in GNOME's quick settings: type or paste a line, press Enter, or "
-        "send the clipboard / the selection. It arrives here over D-Bus "
-        "(<tt>app.receive-text</tt>), starting Photos first if it was closed.\n\n"
-        "Same door from a terminal: <tt>photos --send \"hello\"</tt>. "
-        "See docs/quick-settings-tile.md.");
-    m_tile_page.append(*intro);
-
-    m_tile_said.set_xalign(0.0f);
-    m_tile_said.set_wrap(true);
-    m_tile_said.set_text("Nothing has arrived yet.");
-    m_tile_page.append(m_tile_said);
-
-    m_tile_list.set_selection_mode(Gtk::SelectionMode::NONE);
-    auto scroll = Gtk::make_managed<Gtk::ScrolledWindow>();
-    scroll->set_child(m_tile_list);
-    scroll->set_policy(Gtk::PolicyType::NEVER, Gtk::PolicyType::AUTOMATIC);
-    scroll->set_vexpand(true);
-    m_tile_page.append(*scroll);
-    m_stack.add(m_tile_page, "tile", "Tile");
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// The Undo page (s046) -- the undo stone, exercised. A list of stones; every
-// button, the name field and the size slider are user choices, and every one
-// is a step (model/Undo.hpp, docs/undo.md). Try: delete a stone and press
-// Ctrl+Z without clicking anything; drag the slider and undo once; tap the
-// arrow keys on the slider and undo once.
-// ─────────────────────────────────────────────────────────────────────────────
-void Shell::build_undo_page() {  // zone: the Undo page
-    m_undo_page.set_margin(12);
-
-    auto intro = Gtk::make_managed<Gtk::Label>();
-    intro->set_wrap(true);
-    intro->set_xalign(0.0f);
-    intro->set_markup(
-        "<b>Undo</b> -- every user choice is a step, through one door.\n\n"
-        "Add, delete, move, rename, resize: <b>Ctrl+Z</b> takes any of them back, "
-        "from anywhere but a text box (the name field keeps its own). A slider "
-        "<i>drag</i> is one step; arrow presses within 1.5 s merge into one. See "
-        "model/Undo.hpp and docs/undo.md.");
-    m_undo_page.append(*intro);
-
-    // Verbs.
-    auto verbs = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 6);
-    const auto verb = [&](const char* label, const char* action, const char* name) {
-        auto b = Gtk::make_managed<Gtk::Button>(label);
-        b->set_name(name);
-        b->set_action_name(action);
-        verbs->append(*b);
-    };
-    verb("Add", "win.stone-add", "shell.undo.add");
-    verb("Delete", "win.stone-delete", "shell.undo.delete");
-    verb("Up", "win.stone-up", "shell.undo.up");
-    verb("Down", "win.stone-down", "shell.undo.down");
-    auto spacer = Gtk::make_managed<Gtk::Box>();
-    spacer->set_hexpand(true);
-    verbs->append(*spacer);
-    m_undo_button.set_label("Undo");
-    m_undo_button.set_action_name("win.undo");
-    m_redo_button.set_label("Redo");
-    m_redo_button.set_action_name("win.redo");
-    verbs->append(m_undo_button);
-    verbs->append(m_redo_button);
-    m_undo_page.append(*verbs);
-
-    // The list.
-    auto scroll = Gtk::make_managed<Gtk::ScrolledWindow>();
-    scroll->set_policy(Gtk::PolicyType::NEVER, Gtk::PolicyType::AUTOMATIC);
-    scroll->set_vexpand(true);
-    scroll->set_child(m_stone_list);
-    m_stone_list.set_selection_mode(Gtk::SelectionMode::SINGLE);
-    m_stone_list.signal_row_selected().connect([this](Gtk::ListBoxRow* row) {
-        if (m_painting) return;
-        m_sel = row ? std::string(row->get_name()) : std::string{};
-        repaint_stones();   // the detail fields follow the selection
-    });
-    m_undo_page.append(*scroll);
-
-    // Detail: name + size.
-    auto detail = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 8);
-    auto nl = Gtk::make_managed<Gtk::Label>("Name");
-    m_stone_name.set_hexpand(true);
-    m_stone_name.set_valign(Gtk::Align::CENTER);
-    m_stone_name.signal_activate().connect(sigc::mem_fun(*this, &Shell::on_stone_rename));
-    auto leave = Gtk::EventControllerFocus::create();
-    leave->signal_leave().connect(sigc::mem_fun(*this, &Shell::on_stone_rename));
-    m_stone_name.add_controller(leave);
-    auto sl = Gtk::make_managed<Gtk::Label>("Size");
-    m_stone_size.set_range(1, 10);
-    m_stone_size.set_increments(1, 1);
-    m_stone_size.set_digits(0);
-    m_stone_size.set_round_digits(0);
-    m_stone_size.set_draw_value(true);
-    m_stone_size.set_size_request(180, -1);
-    m_stone_size.set_valign(Gtk::Align::CENTER);
-    m_stone_size.signal_value_changed().connect(sigc::mem_fun(*this, &Shell::on_stone_size));
-    // A drag is ONE step: open the gesture at press, close it at release.
-    // CAPTURE, so it sees the press before the slider's own gesture claims
-    // it; a claimed sequence arrives here as cancel -- also the end.
-    auto drag = Gtk::GestureDrag::create();
-    drag->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
-    drag->signal_drag_begin().connect([this](double, double) {
-        if (!m_sel.empty()) model::stones::drag_begin(m_journal, m_stones, m_sel);
-    });
-    const auto end = [this]() { model::stones::drag_end(m_journal); };
-    drag->signal_drag_end().connect([end](double, double) { end(); });
-    drag->signal_cancel().connect([end](const Gdk::EventSequence*) { end(); });
-    m_stone_size.add_controller(drag);
-    detail->append(*nl);
-    detail->append(m_stone_name);
-    detail->append(*sl);
-    detail->append(m_stone_size);
-    m_undo_page.append(*detail);
-
-    m_undo_said.set_xalign(0.0f);
-    m_undo_said.add_css_class("dim-label");
-    m_undo_page.append(m_undo_said);
-
-    m_stack.add(m_undo_page, "undo", "Undo");
+    m_timeline_page.show(m_library);   // s014
+    m_map_page.show(m_library);        // s015
+    m_dupes_page.refresh(m_library);  // s019
+    m_stack.add(m_timeline_page, "timeline", "Timeline");
+    m_stack.add(m_map_page, "map", "Map");   // s015
+    m_stack.add(m_dupes_page, "dupes", "Duplicates");   // s019
 }
 
 Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone: hamburger model
     auto menu = Gio::Menu::create();
 
-    // s002: the document-lifecycle stone's File section. Save / Save As /
-    // Close grey out while no document is open (set_closed, model::doc_actions).
-    auto file = Gio::Menu::create();
-    file->append("New", "win.new");
-    file->append("Open\u2026", "win.open");
-    m_recents_menu = Gio::Menu::create();
-    file->append_submenu("Open recent", m_recents_menu);
-    menu->append_section(file);
-    auto keep = Gio::Menu::create();
-    keep->append("Save", "win.save");
-    keep->append("Save As\u2026", "win.save-as");
-    keep->append("Close", "win.close");
-    menu->append_section(keep);
+    // s003: the photos' own section leads.
+    auto photos = Gio::Menu::create();
+    photos->append("Add folder\u2026", "win.add-folder");
+    photos->append("Import\u2026", "win.import");                 // s020
+    photos->append("Export selected\u2026", "win.export");       // s020
+    photos->append("Rescan folders", "win.rescan");
+    menu->append_section(photos);
+
 
     // s046: Undo / Redo, re-labelled live ("Undo Delete “Jade”") and greyed
     // when there is nothing to do -- update_undo_ui() owns this section.
@@ -472,16 +378,13 @@ Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone: hamburger model
     m_edit_menu->append("Redo", "win.redo");
     menu->append_section(m_edit_menu);
 
-    auto view = Gio::Menu::create();
-    view->append("Hints drawer", "win.toggle-left-drawer");
-    view->append("Report drawer", "win.toggle-right-drawer");
-    menu->append_section(view);
 
     auto diag = Gio::Menu::create();
     diag->append("Dump registry", "win.dump-registry");
     menu->append_section(diag);
 
     auto app = Gio::Menu::create();
+    app->append("Colours…", "win.colours");
     app->append("About Photos", "win.about");
     app->append("Quit", "win.quit");
     menu->append_section(app);

@@ -2,28 +2,15 @@
 #include <gtkmm/window.h>
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AboutWindow -- the DIALOG-LIFETIME exemplar (a stone the README backlog named:
-// "hide-on-close vs transient dialog lifetime"). It carries two paradigms at
-// once so a single running window exercises both:
+// AboutWindow -- About Photos. s021: four tabs in the title bar (a
+// Gtk::StackSwitcher): About (name, version, what it is, copyright), Credits,
+// Inclusions (every library Photos is built on, its version and licence) and
+// Acknowledgments. The lists are model/About (GTK-free, held by the selftest);
+// this window only lays them out and fills in the versions it can see.
 //
-//   1. Custom window, NOT Gtk::AboutDialog. That stock dialog is DEPRECATED in
-//      GTK4 -- a custom Gtk::Window is the forward path, and it's what you'd
-//      reach for anyway the moment the About box wants app-specific styling.
-//
-//   2. Hide-on-close SINGLETON lifetime (CANON: "Lifetime shape is design").
-//      Shell holds one, built once and re-presented; the X hides it, it never
-//      destructs mid-session, so its named children never re-register -- no
-//      self-rebuild registry collision, no leak. This is the born-modern shape;
-//      the older heap-allocated self-deleting dialog is the legacy-rescue shape,
-//      not the default.
-//
-// The hero logo is a symbolic icon resolved from the compiled-in gresource
-// bundle (the RESOURCE-PIPELINE paradigm -- App::on_activate registers it), so
-// the window also exercises resource resolution + theme recolour.
-//
-// It is deliberately minimal: this is a paradigm seed, not a product About box,
-// so there's no branded chrome (credits, licence, links) -- just enough to prove
-// the lifetime and the resource icon. See docs/resources-and-dialog-lifetime.md.
+// Lifetime is unchanged from the Cairn seed: a custom Gtk::Window (Gtk::
+// AboutDialog is deprecated in GTK4), a hide-on-close singleton the Shell
+// builds once and presents again.
 // ─────────────────────────────────────────────────────────────────────────────
 namespace photos {
 

@@ -214,6 +214,8 @@ public:
     std::string undo_label() const { return can_undo() ? m_steps[m_at - 1].label : std::string{}; }
     std::string redo_label() const { return can_redo() ? m_steps[m_at].label : std::string{}; }
     std::size_t size()       const { return m_steps.size(); }
+    std::size_t position()   const { return m_at; }     // s011: steps done
+    std::size_t kept()       const { return m_kept; }   // s012: new steps ever kept (grows; undo / redo / merge don't)
 
     // A different document / folder: no step carries over.
     void clear() { m_steps.clear(); m_at = 0; notify(); }
@@ -227,6 +229,7 @@ private:
     std::vector<Step>                 m_steps;
     std::size_t                       m_at = 0;      // [0, m_at) done; the rest redoable
     int                               m_depth = 0;   // >0: inside the door
+    std::size_t                       m_kept = 0;
     bool                              m_gesture = false;
     Step                              m_open;        // the gesture being recorded
     std::function<std::vector<Id>()>  m_sel;
@@ -263,6 +266,7 @@ private:
         return {};
     }
     void keep(Step&& st) {
+        ++m_kept;
         m_steps.resize(m_at);                 // a new step forgets what was undone
         m_steps.push_back(std::move(st));
         if (m_steps.size() > kMax) m_steps.erase(m_steps.begin());

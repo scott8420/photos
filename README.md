@@ -3,23 +3,21 @@
 A photo manager for the GNOME desktop: your folders and their thumbnails,
 front and centre, in a colourful dark skin (Rouster's look).
 
-Seeded from **Cairn** (gtkmm-4, C++23), so it starts with Cairn's paradigms
-already in place: named widgets + a live registry, per-area logging, the split
-Shell, undo through one door, edge drawers, the document lifecycle, the
-quick-settings tile, and the look.
+Seeded from **Cairn** (gtkmm-4, C++23): named widgets + a live registry,
+per-area logging, the split Shell, undo through one door, and the look. Cairn's
+demo pages (Document, Recent menu, Registry, Undo, Tile), its edge drawers and
+the quick-settings tile were taken out in s010.
 
-## Status (s001)
+## Status (s010)
 
-- **All photos**: a thumbnail grid, newest first, with a size slider. Click a
-  photo to see its name, date and size under the title.
-- **Folders**: every folder as a card with a cover mosaic of its newest
-  photos. Click one to see just that folder; the chip's x shows them all again.
-- The photos are **fixtures** (32 made-up photos in 5 folders, painted as
-  gradients). They come in through `model::PhotoSource`, the same interface
-  the real folder scan will implement, so the pages should not change when
-  it lands.
-- The sidebar's **From Cairn** pages are the seed's working examples. Each
-  goes when the Photos page that replaces it lands.
+- **All photos**: a thumbnail grid of the photos in your library folders,
+  newest first; ratings, flags and a filter bar; the info drawer (Ctrl+I) to
+  read and edit their metadata (kept in .xmp sidecars); a full-size viewer
+  and slideshow.
+- **Folders**: every folder as a card with a cover mosaic. The library
+  folders are chips at the top (Add folder, an x to remove); a card's x or
+  right-click hides a folder.
+- `PHOTOS_FIXTURES=1 ./build/photos` shows 32 made-up photos instead.
 
 ## Build & run
 
@@ -29,7 +27,7 @@ quick-settings tile, and the look.
 ./build/photos              # opens on All photos
 PHOTOS_LOOK=0 ./build/photos   # the plain shell (stock sidebar, follows light/dark)
 
-./install.sh                # app + desktop entry + icon + D-Bus service + tile, under ~/.local
+./install.sh                # app + desktop entry + icon + D-Bus service, under ~/.local
 ./uninstall.sh
 ```
 
@@ -41,7 +39,7 @@ Deps (Ubuntu/Debian): `libgtkmm-4.0-dev libspdlog-dev cmake g++ librsvg2-common`
 
 | Where | What |
 |---|---|
-| `include/model/`, `src/model/` | GTK-free, exercised by `photos_selftest`. `Library` (photos, folders, the `PhotoSource` seam, fixtures), `Look` (the sidebar as data, tints), and the seed's stones |
+| `include/model/`, `src/model/` | GTK-free, exercised by `photos_selftest`. `Library` (photos, folders, the `PhotoSource` seam, fixtures), `Look` (the sidebar as data, tints), `FolderSource` / `LibraryFolders` (the scan), `Metadata`, `Xmp`, `Viewer`, `Filter`. `Stones` is a selftest fixture for the journal |
 | `LibraryPage.*` | All photos + Folders |
 | `Thumbnail.*` | the thumbnail and the folder cover |
 | `Look.*`, `resources/look.css` | the skin (on by default) |
