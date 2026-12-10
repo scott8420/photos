@@ -6,6 +6,7 @@
 #include <glibmm/main.h>
 #include "AboutWindow.hpp"
 #include "ColourWindow.hpp"
+#include "model/Klimt.hpp"
 #include <gtkmm/stylecontext.h>
 #include "ShortcutsDialog.hpp"
 #include "Log.hpp"
@@ -233,11 +234,17 @@ void Shell::on_save_copy(const std::string& id) {  // handler
 void Shell::on_edit_in_klimt(const std::string& id) {  // handler
     const auto* p = m_library.find(id);
     if (!p) return;
-    const std::string klimt = Glib::find_program_in_path("klimt");
+    // s023: not only PATH -- started from the desktop, PATH often lacks
+    // ~/.local/bin. model::klimt looks there, in the usual bins and in
+    // Klimt's desktop file too.
+    const std::string klimt = model::klimt::find();
     if (klimt.empty()) {
-        show_error("Klimt isn't installed",
-                   "Photos opens Klimt with the klimt command, and it is not on your PATH. "
-                   "Install Klimt (its install.sh puts klimt in ~/.local/bin), then try again.");
+        if (auto lg = log::get(log::Area::Io))
+            for (const auto& p : model::klimt::places_looked()) lg->info("klimt: not at {}", p);
+        show_error("Can't find Klimt",
+                   "Photos looked on your PATH, in ~/.local/bin, ~/bin, /usr/local/bin and /usr/bin, "
+                   "and for Klimt's desktop file (io.github.scott8420.Klimt.desktop). "
+                   "If klimt is somewhere else, start Photos with PHOTOS_KLIMT=/full/path/to/klimt.");
         return;
     }
     if (!model::files::on_disk(p->path)) { show_error("No file to edit", p->path + " is not on disk."); return; }

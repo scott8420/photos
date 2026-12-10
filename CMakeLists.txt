@@ -48,6 +48,7 @@ add_library(photos_model STATIC
     src/model/Transfer.cpp
     src/model/About.cpp
     src/model/Colour.cpp
+    src/model/Klimt.cpp
 )
 target_include_directories(photos_model PUBLIC include)
 # Vendored nlohmann/json (header-only, MIT), PRIVATE -- an implementation detail

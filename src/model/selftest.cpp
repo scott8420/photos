@@ -24,6 +24,7 @@
 #include "model/Look.hpp"
 #include <fstream>
 #include <set>
+#include <map>
 #include <sstream>
 #include "model/Shortcuts.hpp"
 #include "model/Stones.hpp"
@@ -38,6 +39,7 @@
 #include "model/Transfer.hpp"
 #include "model/About.hpp"
 #include "model/Colour.hpp"
+#include "model/Klimt.hpp"
 #include "model/Trash.hpp"
 #include "model/Albums.hpp"
 #include "model/FileOps.hpp"
@@ -1745,6 +1747,37 @@ int main() {
         check("colour: settings round-trip", col::decode(col::encode(s)) == s);
         check("colour: junk settings are the defaults", col::decode("{]") == col::Settings{} &&
               col::decode(R"({"tint":"plaid","brightness":900})") == col::Settings{"pages", "#e84ca6", 50});
+    }
+
+    // ── s023: finding Klimt ──────────────────────────────────────────────────
+    {
+        namespace kl = model::klimt;
+        auto only = [](std::set<std::string> have) {
+            return kl::Runnable([have](const std::string& p) { return have.count(p) > 0; });
+        };
+        auto files = [](std::map<std::string, std::string> f) {
+            return kl::ReadFile([f](const std::string& p) { auto it = f.find(p); return it == f.end() ? std::string{} : it->second; });
+        };
+        const kl::ReadFile none = [](const std::string&) { return std::string{}; };
+        kl::Env desk{"", "/usr/bin:/bin", "/home/scott", "", ""};   // started from the dock: no ~/.local/bin on PATH
+        check("klimt: found in ~/.local/bin even when PATH lacks it",
+              kl::find(desk, only({"/home/scott/.local/bin/klimt"}), none) == "/home/scott/.local/bin/klimt");
+        check("klimt: PATH first", kl::find({"", "/opt/k:/usr/bin", "/home/scott", "", ""},
+                                            only({"/opt/k/klimt", "/home/scott/.local/bin/klimt"}), none) == "/opt/k/klimt");
+        check("klimt: PHOTOS_KLIMT wins", kl::find({"/src/klimt/build/klimt", "/usr/bin", "/h", "", ""},
+                                                   only({"/src/klimt/build/klimt", "/usr/bin/klimt"}), none) == "/src/klimt/build/klimt");
+        check("klimt: the desktop file's Exec= (full path)",
+              kl::find(desk, only({"/opt/Klimt/klimt"}),
+                       files({{"/home/scott/.local/share/applications/io.github.scott8420.Klimt.desktop",
+                               "[Desktop Entry]\nName=Klimt\nExec=/opt/Klimt/klimt %F\n"}})) == "/opt/Klimt/klimt");
+        check("klimt: nowhere is empty", kl::find(desk, only({}), none).empty());
+        check("klimt: Exec= parsing", kl::exec_of("[Desktop Entry]\nExec=\"/a b/klimt\" %F\n") == "/a b/klimt" &&
+              kl::exec_of("[Desktop Action x]\nExec=/no\n[Desktop Entry]\nExec=klimt %U\n") == "klimt" &&
+              kl::exec_of("[Desktop Entry]\nTryExec=/t\n").empty());
+        const auto c = kl::candidates(desk);
+        check("klimt: the places looked include ~/.local/bin and the desktop file",
+              std::ranges::find(c, "/home/scott/.local/bin/klimt") != c.end() &&
+              std::ranges::find(c, "/home/scott/.local/share/applications/io.github.scott8420.Klimt.desktop") != c.end());
     }
 
     std::cout << "-----------------------------------------------\n";
