@@ -7,6 +7,11 @@
 #include "AboutWindow.hpp"
 #include "ColourWindow.hpp"
 #include "model/Klimt.hpp"
+#include <giomm/subprocess.h>
+#include <giomm/subprocesslauncher.h>
+#include <fstream>
+#include <sstream>
+#include <unistd.h>
 #include <gtkmm/stylecontext.h>
 #include "ShortcutsDialog.hpp"
 #include "Log.hpp"
@@ -231,20 +236,24 @@ void Shell::on_save_copy(const std::string& id) {  // handler
 // ("NAME (Klimt).jpg"), opened in its round-trip mode (`klimt --composix
 // FILE`: Ctrl+S writes back in the file's own format). The original is never
 // touched. Photos watches the copy and repaints it when Klimt saves.
+//
+// s023: klimt is looked for beyond PATH (model::klimt). s024 (Scott): when
+// it can't be found, or won't start, a dialog offers "Locate Klimt..." --
+// pick the program, the path is saved (~/.config/photos/klimt-path) and used
+// from then on; the main menu's "Locate Klimt..." changes it later. Klimt's
+// output goes to ~/.cache/photos/klimt.log, and if it stops with an error the
+// last lines of that log are shown.
 void Shell::on_edit_in_klimt(const std::string& id) {  // handler
     const auto* p = m_library.find(id);
     if (!p) return;
-    // s023: not only PATH -- started from the desktop, PATH often lacks
-    // ~/.local/bin. model::klimt looks there, in the usual bins and in
-    // Klimt's desktop file too.
     const std::string klimt = model::klimt::find();
     if (klimt.empty()) {
         if (auto lg = log::get(log::Area::Io))
-            for (const auto& p : model::klimt::places_looked()) lg->info("klimt: not at {}", p);
-        show_error("Can't find Klimt",
-                   "Photos looked on your PATH, in ~/.local/bin, ~/bin, /usr/local/bin and /usr/bin, "
-                   "and for Klimt's desktop file (io.github.scott8420.Klimt.desktop). "
-                   "If klimt is somewhere else, start Photos with PHOTOS_KLIMT=/full/path/to/klimt.");
+            for (const auto& c : model::klimt::places_looked()) lg->info("klimt: not at {}", c);
+        ask_locate_klimt("Can't find Klimt",
+                         "Photos looked on your PATH, in ~/.local/bin, ~/bin, /usr/local/bin and /usr/bin, and "
+                         "for Klimt's desktop file. Show Photos where the klimt program is, and it will remember.",
+                         [this, id] { on_edit_in_klimt(id); });
         return;
     }
     if (!model::files::on_disk(p->path)) { show_error("No file to edit", p->path + " is not on disk."); return; }
@@ -258,17 +267,57 @@ void Shell::on_edit_in_klimt(const std::string& id) {  // handler
         show_error("Can't make a copy for Klimt", e.what());
         return;
     }
+    const std::string log_path = (std::filesystem::path(Glib::get_user_cache_dir()) / "photos" / "klimt.log").string();
+    Glib::RefPtr<Gio::Subprocess> proc;
     try {
-        Glib::spawn_async("", std::vector<std::string>{klimt, "--composix", copy}, Glib::SpawnFlags::DEFAULT);
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(log_path).parent_path(), ec);
+        auto launcher = Gio::SubprocessLauncher::create(Gio::Subprocess::Flags::STDERR_MERGE);
+        launcher->set_stdout_file_path(log_path);   // a file, not a pipe: Klimt may outlive Photos
+        launcher->set_cwd(Glib::path_get_dirname(copy));
+        proc = launcher->spawn({klimt, "--composix", copy});
     } catch (const Glib::Error& e) {
-        show_error("Can't start Klimt", e.what());
+        if (auto lg = log::get(log::Area::Io)) lg->warn("klimt: {} would not start: {}", klimt, e.what());
+        try { Gio::File::create_for_path(copy)->remove(); } catch (const Glib::Error&) {}
+        ask_locate_klimt("Klimt won't start",
+                         klimt + "\n" + std::string(e.what()) + "\n\nShow Photos another klimt program, or fix this one.",
+                         [this, id] { on_edit_in_klimt(id); });
         return;
     }
+    // If Klimt stops with an error, say so (and what it said); a copy it
+    // never saved is taken away again.
+    auto saved = std::make_shared<bool>(false);
+    proc->wait_async([this, proc, klimt, log_path, copy, saved](const Glib::RefPtr<Gio::AsyncResult>& r) {
+        try { proc->wait_finish(r); } catch (const Glib::Error&) { return; }
+        if (proc->get_successful()) {
+            if (auto lg = log::get(log::Area::Io)) lg->info("klimt: done ({})", Glib::path_get_basename(copy));
+            return;
+        }
+        std::string said;
+        {
+            std::ifstream in(log_path);
+            std::stringstream ss;
+            ss << in.rdbuf();
+            said = model::klimt::tail(ss.str(), 8);
+        }
+        const std::string how = proc->get_if_exited() ? "exit code " + std::to_string(proc->get_exit_status())
+                                                      : "signal " + std::to_string(proc->get_term_sig());
+        if (auto lg = log::get(log::Area::Io)) lg->warn("klimt: stopped with {}: {}", how, said);
+        if (!*saved) {
+            try { Gio::File::create_for_path(copy)->remove(); } catch (const Glib::Error&) {}
+            on_rescan();
+        }
+        ask_locate_klimt("Klimt stopped with an error",
+                         klimt + " --composix \u201c" + Glib::path_get_basename(copy) + "\u201d stopped (" + how + ")." +
+                             (said.empty() ? std::string{} : "\n\n" + said) + "\n\nThe whole log: " + log_path,
+                         {});
+    });
     // Repaint the copy each time Klimt writes it.
     auto mon = Gio::File::create_for_path(copy)->monitor_file();
-    mon->signal_changed().connect([this, copy](const Glib::RefPtr<Gio::File>&, const Glib::RefPtr<Gio::File>&,
+    mon->signal_changed().connect([this, copy, saved](const Glib::RefPtr<Gio::File>&, const Glib::RefPtr<Gio::File>&,
                                                Gio::FileMonitor::Event ev) {
         if (ev != Gio::FileMonitor::Event::CHANGES_DONE_HINT) return;
+        *saved = true;
         if (auto* tc = ThumbCache::get()) tc->forget(copy);
         m_viewer.forget(copy);
         queue_draw();
@@ -280,6 +329,52 @@ void Shell::on_edit_in_klimt(const std::string& id) {  // handler
     if (auto lg = log::get(log::Area::Io)) lg->info("klimt: {} --composix {}", klimt, copy);
     m_library_page.say("Opened a copy in Klimt: " + Glib::path_get_basename(copy));
     on_rescan();   // the copy joins the library
+}
+
+// s024: "Can't find / won't start" with a Locate Klimt... button.
+void Shell::ask_locate_klimt(const std::string& heading, const std::string& detail, std::function<void()> then) {  // helper
+    auto dlg = Gtk::AlertDialog::create(heading);
+    dlg->set_detail(detail);
+    dlg->set_buttons({"Close", "Locate Klimt\u2026"});
+    dlg->set_cancel_button(0);
+    dlg->set_default_button(1);
+    dlg->set_modal(true);
+    dlg->choose(*this, [this, dlg, then](const Glib::RefPtr<Gio::AsyncResult>& r) {
+        int choice = 0;
+        try { choice = dlg->choose_finish(r); } catch (const Glib::Error&) { choice = 0; }
+        if (choice == 1) on_locate_klimt(then);
+    });
+}
+
+// s024: pick the klimt program; it is saved and used from then on.
+void Shell::on_locate_klimt(std::function<void()> then) {  // handler: the menu's Locate Klimt..., or the dialog's
+    auto dialog = Gtk::FileDialog::create();
+    const auto now = model::klimt::find();
+    dialog->set_title(now.empty() ? "Locate Klimt" : "Locate Klimt (now: " + now + ")");
+    dialog->set_accept_label("Use this Klimt");
+    dialog->set_modal(true);
+    const auto home = Glib::get_home_dir();
+    const auto start = !now.empty() ? Glib::path_get_dirname(now) : home + "/.local/bin";
+    if (std::filesystem::is_directory(start)) dialog->set_initial_folder(Gio::File::create_for_path(start));
+    dialog->open(*this, [this, dialog, then](const Glib::RefPtr<Gio::AsyncResult>& r) {
+        Glib::RefPtr<Gio::File> f;
+        try { f = dialog->open_finish(r); } catch (const Glib::Error&) { return; }   // cancelled
+        const auto path = f ? f->get_path() : std::string{};
+        if (path.empty()) return;
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(path, ec) || ::access(path.c_str(), X_OK) != 0) {
+            show_error("That isn't a program", path + " can't be run. Pick the klimt program itself "
+                                                      "(for example ~/.local/bin/klimt).");
+            return;
+        }
+        if (!model::klimt::save(model::klimt::saved_file(), path)) {
+            show_error("Can't save the Klimt path", model::klimt::saved_file());
+            return;
+        }
+        if (auto lg = log::get(log::Area::Io)) lg->info("klimt: located {}", path);
+        m_library_page.say("Photos will open Klimt from " + path);
+        if (then) then();
+    });
 }
 
 void Shell::on_photo_selected(const std::vector<std::string>& ids) {  // handler: the grid's selection

@@ -1759,12 +1759,12 @@ int main() {
             return kl::ReadFile([f](const std::string& p) { auto it = f.find(p); return it == f.end() ? std::string{} : it->second; });
         };
         const kl::ReadFile none = [](const std::string&) { return std::string{}; };
-        kl::Env desk{"", "/usr/bin:/bin", "/home/scott", "", ""};   // started from the dock: no ~/.local/bin on PATH
+        kl::Env desk{"", "", "/usr/bin:/bin", "/home/scott", "", ""};   // started from the dock: no ~/.local/bin on PATH
         check("klimt: found in ~/.local/bin even when PATH lacks it",
               kl::find(desk, only({"/home/scott/.local/bin/klimt"}), none) == "/home/scott/.local/bin/klimt");
-        check("klimt: PATH first", kl::find({"", "/opt/k:/usr/bin", "/home/scott", "", ""},
+        check("klimt: PATH first", kl::find({"", "", "/opt/k:/usr/bin", "/home/scott", "", ""},
                                             only({"/opt/k/klimt", "/home/scott/.local/bin/klimt"}), none) == "/opt/k/klimt");
-        check("klimt: PHOTOS_KLIMT wins", kl::find({"/src/klimt/build/klimt", "/usr/bin", "/h", "", ""},
+        check("klimt: PHOTOS_KLIMT wins", kl::find({"", "/src/klimt/build/klimt", "/usr/bin", "/h", "", ""},
                                                    only({"/src/klimt/build/klimt", "/usr/bin/klimt"}), none) == "/src/klimt/build/klimt");
         check("klimt: the desktop file's Exec= (full path)",
               kl::find(desk, only({"/opt/Klimt/klimt"}),
@@ -1774,6 +1774,20 @@ int main() {
         check("klimt: Exec= parsing", kl::exec_of("[Desktop Entry]\nExec=\"/a b/klimt\" %F\n") == "/a b/klimt" &&
               kl::exec_of("[Desktop Action x]\nExec=/no\n[Desktop Entry]\nExec=klimt %U\n") == "klimt" &&
               kl::exec_of("[Desktop Entry]\nTryExec=/t\n").empty());
+        check("klimt: a located path wins while it is there",
+              kl::find({"/mnt/apps/klimt", "", "/usr/bin", "/h", "", ""}, only({"/mnt/apps/klimt", "/usr/bin/klimt"}), none) ==
+                  "/mnt/apps/klimt" &&
+              kl::find({"/gone/klimt", "", "/usr/bin", "/h", "", ""}, only({"/usr/bin/klimt"}), none) == "/usr/bin/klimt");
+        {
+            const auto f = (std::filesystem::temp_directory_path() / "photos_klimt_path_test" / "klimt-path").string();
+            std::filesystem::remove_all(std::filesystem::path(f).parent_path());
+            check("klimt: the located path is saved and read back",
+                  kl::save(f, "/home/scott/apps/klimt") && kl::load_saved(f) == "/home/scott/apps/klimt");
+            check("klimt: forgetting it", kl::save(f, "") && kl::load_saved(f).empty());
+            std::filesystem::remove_all(std::filesystem::path(f).parent_path());
+        }
+        check("klimt: the tail of its log", kl::tail("a\nb\nc\nd\n\n", 2) == "c\nd" && kl::tail("one", 5) == "one" &&
+              kl::tail("", 3).empty());
         const auto c = kl::candidates(desk);
         check("klimt: the places looked include ~/.local/bin and the desktop file",
               std::ranges::find(c, "/home/scott/.local/bin/klimt") != c.end() &&

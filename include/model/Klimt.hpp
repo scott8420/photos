@@ -6,6 +6,8 @@
 // where Klimt's install.sh puts it -- so Photos said "not installed" while
 // `which klimt` in a terminal found it. Now, in order:
 //
+//   0. s024: the path Scott chose with "Locate Klimt..." (saved in
+//      ~/.config/photos/klimt-path), when it is still there and runnable;
 //   1. $PHOTOS_KLIMT (a full path, to point at a build tree);
 //   2. PATH;
 //   3. ~/.local/bin/klimt, ~/bin/klimt, /usr/local/bin/klimt, /usr/bin/klimt;
@@ -25,6 +27,7 @@ namespace photos::model::klimt {
 inline constexpr const char* kAppId = "io.github.scott8420.Klimt";
 
 struct Env {
+    std::string saved;           // s024: ~/.config/photos/klimt-path's line
     std::string override_path;   // $PHOTOS_KLIMT
     std::string path;            // $PATH
     std::string home;            // $HOME
@@ -51,5 +54,13 @@ std::string find(const Env& env, const Runnable& runnable, const ReadFile& read)
 // The real thing: the process environment, access(X_OK), the files on disk.
 std::string find();
 std::vector<std::string> places_looked();
+
+// s024: the path the user located by hand. "" = none saved.
+std::string saved_file();                     // ~/.config/photos/klimt-path
+std::string load_saved(const std::string& file);
+bool save(const std::string& file, const std::string& path);   // "" forgets it
+
+// s024: the last lines of Klimt's stderr log (for "Klimt stopped with an error").
+std::string tail(const std::string& text, int lines);
 
 }  // namespace photos::model::klimt

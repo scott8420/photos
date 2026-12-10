@@ -385,6 +385,7 @@ Glib::RefPtr<Gio::Menu> Shell::build_menu() {  // zone: hamburger model
 
     auto app = Gio::Menu::create();
     app->append("Colours…", "win.colours");
+    app->append("Locate Klimt…", "win.locate-klimt");
     app->append("About Photos", "win.about");
     app->append("Quit", "win.quit");
     menu->append_section(app);

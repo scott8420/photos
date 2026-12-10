@@ -18,6 +18,7 @@ void Shell::bind_actions() {  // bindings: the win.* actions + the window keys
     add_action("add-folder", sigc::mem_fun(*this, &Shell::on_add_folder));   // s007 (s003: choose-folder)
     add_action("rescan",        sigc::mem_fun(*this, &Shell::on_rescan));          // s003
     add_action("dump-registry", sigc::mem_fun(*this, &Shell::on_dump_registry));
+    add_action("locate-klimt",  [this] { on_locate_klimt(); });   // s024
     add_action("colours",       sigc::mem_fun(*this, &Shell::on_colours));
     add_action("about",         sigc::mem_fun(*this, &Shell::on_about));
     add_action("shortcuts",     sigc::mem_fun(*this, &Shell::on_shortcuts));

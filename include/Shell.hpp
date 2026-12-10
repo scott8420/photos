@@ -121,6 +121,8 @@ private:
     void on_rotate_photos(const std::vector<std::string>& ids, int quarter_turns);   // category: handler: R / Shift+R / menu
     void on_reset_edit(const std::vector<std::string>& ids);   // category: handler: menu -> the original
     void on_save_copy(const std::string& id);               // category: handler: the edit as a new JPEG beside it
+    void on_locate_klimt(std::function<void()> then = {});   // handler: s024 pick klimt, save its path
+    void ask_locate_klimt(const std::string& heading, const std::string& detail, std::function<void()> then);   // helper: s024
     void on_edit_in_klimt(const std::string& id);           // category: handler: a copy, opened in Klimt                           // category: handler: s015 -- the photo menu: the map, on the photo   // category: handler: s014 -- a Timeline month / year -> All photos for it                      // category: handler: the folder chip's x -> every photo
     void on_photo_selected(const std::vector<std::string>& ids);  // category: handler: the grid's selection
     // s002 -- the info drawer. Each edit is ONE verb (model::meta), one step.

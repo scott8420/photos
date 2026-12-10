@@ -79,6 +79,7 @@ std::string exec_of(const std::string& text) {
 
 std::vector<std::string> candidates(const Env& env) {
     std::vector<std::string> out;
+    if (!env.saved.empty()) out.push_back(env.saved);
     if (!env.override_path.empty()) out.push_back(env.override_path);
     for (const auto& d : split(env.path, ':')) out.push_back(d + "/klimt");
     for (const auto& f : fixed(env)) out.push_back(f);
@@ -87,6 +88,7 @@ std::vector<std::string> candidates(const Env& env) {
 }
 
 std::string find(const Env& env, const Runnable& runnable, const ReadFile& read) {
+    if (!env.saved.empty() && runnable(env.saved)) return env.saved;
     if (!env.override_path.empty() && runnable(env.override_path)) return env.override_path;
     for (const auto& d : split(env.path, ':'))
         if (runnable(d + "/klimt")) return d + "/klimt";
@@ -111,7 +113,8 @@ std::string find(const Env& env, const Runnable& runnable, const ReadFile& read)
 namespace {
 Env process_env() {
     auto get = [](const char* k) { const char* v = std::getenv(k); return v ? std::string(v) : std::string{}; };
-    return {get("PHOTOS_KLIMT"), get("PATH"), get("HOME"), get("XDG_DATA_HOME"), get("XDG_DATA_DIRS")};
+    return {load_saved(saved_file()), get("PHOTOS_KLIMT"), get("PATH"), get("HOME"), get("XDG_DATA_HOME"),
+            get("XDG_DATA_DIRS")};
 }
 }  // namespace
 
@@ -132,5 +135,38 @@ std::string find() {
 }
 
 std::vector<std::string> places_looked() { return candidates(process_env()); }
+
+std::string saved_file() {
+    const char* x = std::getenv("XDG_CONFIG_HOME");
+    const char* h = std::getenv("HOME");
+    const std::string base = x && *x ? std::string(x) : std::string(h ? h : "") + "/.config";
+    return base + "/photos/klimt-path";
+}
+
+std::string load_saved(const std::string& file) {
+    std::ifstream in(file);
+    std::string line;
+    if (!in || !std::getline(in, line)) return {};
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
+    return line.empty() || line.front() != '/' ? std::string{} : line;
+}
+
+bool save(const std::string& file, const std::string& path) {
+    std::error_code ec;
+    if (path.empty()) { std::filesystem::remove(file, ec); return !ec; }
+    std::filesystem::create_directories(std::filesystem::path(file).parent_path(), ec);
+    std::ofstream out(file, std::ios::trunc);
+    out << path << "\n";
+    return bool(out);
+}
+
+std::string tail(const std::string& text, int lines) {
+    std::size_t end = text.size();
+    while (end > 0 && (text[end - 1] == '\n' || text[end - 1] == '\r')) --end;
+    std::size_t at = end;
+    for (int n = 0; at > 0; --at)
+        if (text[at - 1] == '\n' && ++n == lines) break;
+    return text.substr(at, end - at);
+}
 
 }  // namespace photos::model::klimt
