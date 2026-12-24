@@ -12,6 +12,7 @@
 # Safe while Photos runs: the binary is replaced, not overwritten; quit and
 # reopen Photos to use the new one.
 #
+# ./install.sh --release  build an optimised copy in build-release/, install that
 # ./install.sh --uninstall  takes all of it out. Your edits and library
 # folders stay (~/.local/share/photos, ~/.config/photos).
 #
@@ -20,6 +21,16 @@
 # ─────────────────────────────────────────────────────────────────────────────
 set -e
 cd "$(dirname "${BASH_SOURCE[0]}")"
+
+# --release (see above) may go anywhere on the line: note it, drop it from the
+# options the rest of this script reads.
+RELEASE=0
+BUILD_TREE=build
+rel_args=()
+for a in "$@"; do
+    if [ "$a" = --release ]; then RELEASE=1; BUILD_TREE=build-release; else rel_args+=("$a"); fi
+done
+set -- ${rel_args[@]+"${rel_args[@]}"}
 
 LIB="$HOME/.local/lib/photos"
 BIN="$HOME/.local/bin"
@@ -43,13 +54,19 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
-./build.sh
-[ -f build/photos ] || { echo "Missing build/photos after the build." >&2; exit 1; }
+if [ "$RELEASE" = 1 ]; then
+    [ "${SKIP_DEPS:-0}" = 1 ] || ./build.sh --deps
+    cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+    cmake --build build-release --target photos -j"$(nproc)"
+else
+    ./build.sh
+fi
+[ -f $BUILD_TREE/photos ] || { echo "Missing $BUILD_TREE/photos after the build." >&2; exit 1; }
 
 mkdir -p "$LIB" "$BIN"
 # Copy beside, then rename: a running Photos keeps its old file, nothing is
 # half-written ("Text file busy" never happens).
-install -m 755 build/photos "$LIB/.photos.new" && mv -f "$LIB/.photos.new" "$LIB/photos"
+install -m 755 $BUILD_TREE/photos "$LIB/.photos.new" && mv -f "$LIB/.photos.new" "$LIB/photos"
 ln -sfn "$LIB/photos" "$BIN/photos"
 echo "Installed: $LIB/photos, linked from $BIN/photos"
 case ":$PATH:" in *":$BIN:"*) ;; *) echo "Note: $BIN is not on your PATH -- the app grid doesn't need it." ;; esac
